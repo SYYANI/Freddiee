@@ -63,7 +63,7 @@ export function recordToAnnotation(record: PdfAnnotationRecord, attachmentId: st
     const size = normalizedRect(record.bounds, geometry)
     return { ...base, contents: record.contents, rects: [{ x, y, width: size.width, height: size.height }] }
   }
-  return { ...base, contents: record.contents, rects: [normalizedRect(record.bounds, geometry)] }
+  return { ...base, contents: record.contents, quote: record.quote, rects: [normalizedRect(record.bounds, geometry)] }
 }
 
 /** The stored form; an annotation read from a record and left unchanged keeps it exactly. */
@@ -100,6 +100,7 @@ export function annotationToRecord(annotation: PdfAnnotation, geometry: PageGeom
     record.bounds = { x, y: y - noteIconSize, width: noteIconSize, height: noteIconSize }
     if (annotation.contents) record.contents = annotation.contents
   } else {
+    if (annotation.quote) record.quote = annotation.quote
     // Native Freddie stores one record per line; the reader creates them that way too.
     const rects = (annotation.rects ?? []).map((rect) => pdfRect(rect, geometry))
     if (rects.length) {

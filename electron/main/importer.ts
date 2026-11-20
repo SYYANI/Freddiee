@@ -1,3 +1,4 @@
+import { pdfPageText } from '../../shared/pdfText'
 import { randomUUID } from 'node:crypto'
 import { copyFile, open, readFile, rm } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
@@ -567,7 +568,7 @@ export async function readPDFMetadata(data: Uint8Array): Promise<{ title?: strin
     const textPageLimit = Math.min(document.numPages, 10)
     for (let pageNumber = 1; pageNumber <= textPageLimit; pageNumber += 1) {
       const content = await (await document.getPage(pageNumber)).getTextContent()
-      const text = content.items.map((item) => ('str' in item ? item.str : '')).join(' ')
+      const text = pdfPageText(content)
       if (/\S/u.test(text)) hasText = true
       if (pageNumber <= 3) pages.push(text)
       if (hasText && pageNumber >= 3) break

@@ -1,3 +1,4 @@
+import { pdfPageText } from '../../shared/pdfText'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -39,7 +40,7 @@ export async function openingPDFText(path: string, signal: AbortSignal): Promise
       const page = await document.getPage(number)
       try {
         const content = await page.getTextContent()
-        pages.push(content.items.map((item) => 'str' in item ? item.str : '').join(' '))
+        pages.push(pdfPageText(content))
       } finally {
         page.cleanup()
       }

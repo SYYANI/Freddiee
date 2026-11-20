@@ -1,10 +1,14 @@
+import { pdfPageText, withPDFWordSpaces } from '../../shared/pdfText'
+import { limitedReadingBlocks, type ReaderEchoProps } from './readingFocus'
+import { pageReadingParagraphs, type PdfReadingParagraph } from './pdfReadingFocus'
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import type { AssistantHistoryAnchor, Note, NoteSelectionContext, PdfAnnotation, PdfAnnotationRecord } from '../../shared/types'
 import { annotationToRecord, recordToAnnotation, type PageGeometry } from '../../shared/pdfAnnotationGeometry'
 import { openDocument, pageTexts, pdfjs } from './pdfjs'
-import { buildMatcher, type FindRequest, type FindStatus } from './find'
+import type { FindRequest, FindStatus } from './find'
+import { findPDFMatches } from './pdfFind'
 import { SidenoteRail } from './SidenoteRail'
 import { clampScale, fittedScale, pageSideMargin, resolvedScale, scalingAfterDividerGrab, wheelZoomFactor, type PdfScaling } from './pdfScaling'
 import { bindAssistantHistory, historyQuoteRange, type HistoryRange } from './assistantHistory'
@@ -12,7 +16,7 @@ import { pdfBrowserRaster, pdfRenderQueue, pdfTextQueue, type QueuedPdfRender } 
 import { chunkTextContent } from './pdfTextContent'
 import { rasterPdfPage, releasePageCanvas } from './pdfRaster'
 import textLayerCSS from './pdfTextLayer.css?inline'
-import { pdfContains, pdfEventTarget, pdfSelection } from './pdfSelection'
+import { pdfContains, pdfEventTarget, pdfSelectedLines, pdfSelection } from './pdfSelection'
 import { renderDensePdfText } from './pdfDenseText'
 
 export type AnnotationMode = 'browse' | 'ink' | 'textNote' | 'erase'
@@ -54,7 +58,7 @@ const pageGap = 10
 const railWidth = 280
 const minimumReaderWidth = 480
 
-export interface PdfViewProps {
+export interface PdfViewProps extends ReaderEchoProps {
   paperId: string
   attachmentId: string
   url: string
@@ -65,6 +69,8 @@ export interface PdfViewProps {
   onFindStatus?: (status: FindStatus) => void
   navigation?: { id: string; pageIndex?: number; quote?: string; outlineFraction?: number } | null
   onSelection?: (selection: NoteSelectionContext | null) => void
+  onSelectionGesture?: (held: boolean) => void
+  onSelectionPosition?: (attachmentId: string, rect: NoteSelectionContext['rect']) => void
   assistantHistory?: AssistantHistoryAnchor[]
   onAssistantHistoryActivated?: (anchor: AssistantHistoryAnchor, selection: NoteSelectionContext) => void
   /** A selection the reader still acts on, such as the assistant's; it stays painted after focus moves away. */
@@ -135,6 +141,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   const restoredFor = useRef<string>()
   const programmatic = useRef(0)
   const texts = useRef<string[]>()
+  const pageReading = useRef(new Map<number, { text: string; paragraphs: PdfReadingParagraph[] }>())
   const [annotations, setAnnotations] = useState<PdfAnnotation[]>([])
   // Stored records are in PDF page space; each page's PDF.js transform converts them.
   const [records, setRecords] = useState<PdfAnnotationRecord[] | null>(null)
@@ -156,6 +163,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     setSizes([])
     setError(undefined)
     texts.current = undefined
+    pageReading.current.clear()
     const handle = openDocument(url)
     let cancelled = false
     handle.promise.then(async (loaded) => {
@@ -368,6 +376,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     if (notify) props.onUserScroll?.()
   }
   const onScroll = (): void => {
+    props.onReaderMotion?.()
     if (scroller.current) rememberScrollPosition(scroller.current)
     setScrolling(true)
     clearTimeout(scrollIdleTimer.current)
@@ -450,11 +459,10 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     void (async () => {
       texts.current ??= await pageTexts(document)
       if (cancelled) return
-      const matcher = buildMatcher(request.query, request.options)
       const found: Array<{ page: number; start: number; end: number }> = []
       texts.current.forEach((text, page) => {
         if (props.maxPage && page >= props.maxPage) return
-        for (const match of text.matchAll(matcher)) found.push({ page, start: match.index ?? 0, end: (match.index ?? 0) + match[0].length })
+        for (const match of findPDFMatches(text, request.query, request.options)) found.push({ page, ...match })
       })
       setMatches(found)
       const start = found.findIndex((match) => match.page >= currentPage.current)
@@ -537,12 +545,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     if (!element || !registry || !targetHighlight) return
     const layer = textRoot.current?.querySelector<HTMLElement>(`[data-page-index="${targetHighlight.page}"] .textLayer`)
     if (!layer) return
-    const text = layer.textContent ?? ''
-    const normalizedQuote = targetHighlight.quote.replace(/\s+/g, ' ').trim().slice(0, 120)
-    const pattern = new RegExp(normalizedQuote.split(' ').map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'i')
-    const match = text.match(pattern)
-    if (!match || match.index === undefined) return
-    const range = rangeForOffsets(layer, match.index, match.index + match[0].length)
+    const range = historyQuoteRange(layer, targetHighlight.quote.replace(/\s+/g, ' ').trim().slice(0, 120), true)
     if (!range) return
     const HighlightConstructor = (window as unknown as { Highlight: new (...ranges: Range[]) => unknown }).Highlight
     registry.set('rp-note-target', new HighlightConstructor(range))
@@ -582,64 +585,123 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
 
   const lastSelection = useRef<{ range: Range; quote: string } | null>(null)
   const [hasNativeSelection, setHasNativeSelection] = useState(false)
+  const reportedSelection = useRef(false)
 
   useEffect(() => {
     const element = scroller.current
     if (!element || !props.onSelection) return
+    let pointerHeld = false
+    const clearSelection = (): void => {
+      if (!reportedSelection.current || Date.now() < historySelectionGraceUntil.current) return
+      reportedSelection.current = false
+      props.onSelection?.(null)
+      props.onAnnotationState?.({ ...annotationState(), hasTextSelection: false })
+    }
     const report = (): void => {
+      if (pointerHeld) return
       const selection = pdfSelection(textRoot.current)
-      const quote = selection?.toString().replace(/\s+/g, ' ').trim() ?? ''
-      if (!selection || selection.isCollapsed || !selection.rangeCount || !quote) {
-        if (Date.now() < historySelectionGraceUntil.current) return
-        props.onSelection?.(null)
-        props.onAnnotationState?.({ ...annotationState(), hasTextSelection: false })
+      if (!selection || selection.isCollapsed || !selection.rangeCount || !pdfContains(element, textRoot.current, selection.anchorNode)) {
+        clearSelection()
         return
       }
       const range = selection.getRangeAt(0)
+      const lines = textRoot.current ? pdfSelectedLines(textRoot.current, range) : []
+      const quote = (lines.length ? lines.map((line) => line.text).join(' ') : selection.toString()).replace(/\s+/g, ' ').trim()
+      if (!quote) return
       const pageElement = (range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)?.closest<HTMLElement>('[data-page-index]')
         ?? (range.startContainer.parentElement?.closest<HTMLElement>('[data-page-index]'))
       if (!pageElement || !pdfContains(element, textRoot.current, pageElement)) return
       const pageIndex = Number(pageElement.dataset.pageIndex)
-      const pageText = texts.current?.[pageIndex] ?? pageElement.querySelector('.textLayer')?.textContent ?? ''
+      const pageText = (texts.current?.[pageIndex] ?? pageReading.current.get(pageIndex)?.text ?? pageElement.querySelector('.textLayer')?.textContent ?? '').replace(/\s+/g, ' ')
       const at = pageText.indexOf(quote.slice(0, 40))
       const context = at >= 0 ? pageText.slice(Math.max(0, at - 600), at + quote.length + 600) : pageText.slice(0, 1600)
       lastSelection.current = { range: range.cloneRange(), quote }
       const rect = range.getBoundingClientRect()
+      reportedSelection.current = true
       props.onSelection?.({ attachmentId, quote, pageIndex, context, rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } })
       props.onAnnotationState?.({ ...annotationState(), hasTextSelection: true })
     }
+    let pendingReport: ReturnType<typeof setTimeout>
     const mouseUp = (): void => {
-      setTimeout(report, 0)
+      clearTimeout(pendingReport)
+      pendingReport = setTimeout(report, 0)
     }
+    let positionFrame: number | undefined
+    const updatePosition = (): void => {
+      positionFrame ??= requestAnimationFrame(() => {
+        positionFrame = undefined
+        const selection = pdfSelection(textRoot.current)
+        if (!selection || selection.isCollapsed || !selection.rangeCount || !pdfContains(element, textRoot.current, selection.anchorNode)) return
+        const rect = selection.getRangeAt(0).getBoundingClientRect()
+        props.onSelectionPosition?.(attachmentId, { x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+      })
+    }
+    const observer = new ResizeObserver(updatePosition)
+    observer.observe(element)
+    element.addEventListener('scroll', updatePosition, { passive: true })
+    updatePosition()
     const selectionChange = (): void => {
       const selection = pdfSelection(textRoot.current)
       setHasNativeSelection(Boolean(selection && !selection.isCollapsed && pdfContains(element, textRoot.current, selection.anchorNode)))
-      if (!selection || selection.isCollapsed) report()
+      if (!selection || selection.isCollapsed || !pdfContains(element, textRoot.current, selection.anchorNode)) mouseUp()
     }
     // The app is `user-select: none`, and Chromium keeps a selection when a click lands on
     // unselectable content, so clicks on blank page areas or elsewhere must clear it here.
     // Controls and the selection assistant keep it, since they act on the selection.
     const pointerDown = (event: PointerEvent): void => {
       if (event.button !== 0) return
+      const target = pdfEventTarget(event)
+      if (target && pdfContains(element, textRoot.current, target) && target.closest('.textLayer, .pdf-dense-text')) {
+        pointerHeld = true
+        props.onSelectionGesture?.(true)
+      }
       const selection = pdfSelection(textRoot.current)
       if (!selection || selection.isCollapsed || !pdfContains(element, textRoot.current, selection.anchorNode)) return
-      const target = pdfEventTarget(event)
       if (target?.closest('.textLayer :is(span, br), .pdf-dense-text')) return
       if (target === element && (event.offsetX >= element.clientWidth || event.offsetY >= element.clientHeight)) return
       if (target && !pdfContains(element, textRoot.current, target) && target.closest('button, a, input, textarea, select, [role="button"], [role="menuitem"], [contenteditable], .selection-assistant')) return
       selection.removeAllRanges()
     }
-    element.addEventListener('mouseup', mouseUp)
+    const pointerReleased = (): void => {
+      if (pointerHeld) {
+        pointerHeld = false
+        props.onSelectionGesture?.(false)
+        mouseUp()
+      }
+    }
+    const copy = (event: ClipboardEvent): void => {
+      const selection = pdfSelection(textRoot.current)
+      if (!textRoot.current || !selection || selection.isCollapsed || !selection.rangeCount ||
+        !pdfContains(element, textRoot.current, selection.anchorNode) || !event.clipboardData) return
+      const lines = pdfSelectedLines(textRoot.current, selection.getRangeAt(0))
+      if (!lines.length) return
+      event.clipboardData.setData('text/plain', lines.map((line) => line.text.trim()).join('\n'))
+      event.preventDefault()
+    }
+    window.document.addEventListener('copy', copy)
+    window.addEventListener('pointerup', pointerReleased, true)
+    window.addEventListener('pointercancel', pointerReleased, true)
+    window.addEventListener('blur', pointerReleased)
+    const onMouseUp = (): void => { pointerReleased(); mouseUp() }
+    element.addEventListener('mouseup', onMouseUp)
     element.addEventListener('keyup', mouseUp)
     window.document.addEventListener('selectionchange', selectionChange)
     window.document.addEventListener('pointerdown', pointerDown, true)
     return () => {
-      element.removeEventListener('mouseup', mouseUp)
+      clearTimeout(pendingReport)
+      if (positionFrame !== undefined) cancelAnimationFrame(positionFrame)
+      observer.disconnect()
+      element.removeEventListener('scroll', updatePosition)
+      window.document.removeEventListener('copy', copy)
+      window.removeEventListener('pointerup', pointerReleased, true)
+      window.removeEventListener('pointercancel', pointerReleased, true)
+      window.removeEventListener('blur', pointerReleased)
+      element.removeEventListener('mouseup', onMouseUp)
       element.removeEventListener('keyup', mouseUp)
       window.document.removeEventListener('selectionchange', selectionChange)
       window.document.removeEventListener('pointerdown', pointerDown, true)
     }
-  }, [attachmentId, props.onSelection])
+  }, [attachmentId, props.onSelection, props.onSelectionPosition, props.onSelectionGesture, scale])
 
   // Focusing a field, like the assistant's question box, moves the one native selection there,
   // so paint the held selection's range until the reader lets go of it.
@@ -678,7 +740,35 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   // page finishing its render re-renders only the pages whose props changed, not every page.
   const pageActions = useRef({ annotations, attachmentId, tool: props.tool, commitAnnotations, onRequestTextNote: props.onRequestTextNote, onLinkActivated: props.onLinkActivated })
   pageActions.current = { annotations, attachmentId, tool: props.tool, commitAnnotations, onRequestTextNote: props.onRequestTextNote, onLinkActivated: props.onLinkActivated }
-  const onPageRendered = useCallback(() => setRenderedPages((value) => value + 1), [])
+  const onPageRendered = useCallback((index: number, text: string, paragraphs: PdfReadingParagraph[]) => {
+    const cache = pageReading.current
+    cache.delete(index)
+    cache.set(index, { text, paragraphs })
+    if (cache.size > 24) cache.delete(cache.keys().next().value!)
+    setRenderedPages((value) => value + 1)
+  }, [])
+
+  useEffect(() => {
+    const element = scroller.current
+    if (!props.onReadingFocus || !element || !document || scrolling) return
+    const blocks = []
+    const pageIndices = []
+    const bottom = element.scrollTop + element.clientHeight
+    const right = element.scrollLeft + element.clientWidth
+    for (let index = visible[2]; index <= visible[3]; index += 1) {
+      const size = sizes[index]
+      if (!size || (props.maxPage !== undefined && index >= props.maxPage)) continue
+      pageIndices.push(index)
+      const left = pageLeft(size.width * scale, readerWidth)
+      for (const paragraph of pageReading.current.get(index)?.paragraphs ?? []) {
+        const y = tops[index] + paragraph.top * scale
+        const x = left + paragraph.left * scale
+        if (y < bottom && y + paragraph.height * scale > element.scrollTop &&
+          x < right && x + paragraph.width * scale > element.scrollLeft) blocks.push(paragraph)
+      }
+    }
+    props.onReadingFocus({ paperId, attachmentId, pageIndices, blocks: limitedReadingBlocks(blocks) })
+  }, [props.onReadingFocus, attachmentId, paperId, document, scrolling, renderedPages, visible, tops, readerWidth, scale])
   const onCommitInk = useCallback((pageIndex: number, path: Array<{ x: number; y: number }>) => {
     const { annotations: current, attachmentId: attachment, tool, commitAnnotations: commit } = pageActions.current
     commit([...current, {
@@ -732,33 +822,22 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       const selection = pdfSelection(textRoot.current)
       if (!selection || selection.isCollapsed || !scroller.current) return false
       const range = selection.getRangeAt(0)
-      const byPage = new Map<number, Array<{ x: number; y: number; width: number; height: number }>>()
-      for (const rect of Array.from(range.getClientRects())) {
-        if (rect.width < 1 || rect.height < 1) continue
-        const pageElement = (textRoot.current ?? window.document).elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-          .map((node) => node.closest<HTMLElement>('[data-page-index]'))
-          .find((node): node is HTMLElement => Boolean(node && scroller.current && pdfContains(scroller.current, textRoot.current, node)))
-        if (!pageElement) continue
-        const box = pageElement.getBoundingClientRect()
-        const pageIndex = Number(pageElement.dataset.pageIndex)
-        byPage.set(pageIndex, [...(byPage.get(pageIndex) ?? []), {
-          x: (rect.left - box.left) / box.width,
-          y: (rect.top - box.top) / box.height,
-          width: rect.width / box.width,
-          height: rect.height / box.height
-        }])
-      }
-      if (!byPage.size) return false
-      // One annotation per line, as native Freddie stores text markup.
-      const created: PdfAnnotation[] = [...byPage.entries()].flatMap(([pageIndex, rects]) => mergeLineRects(rects).map((rect) => ({
-        id: crypto.randomUUID(),
-        attachmentId,
-        pageIndex,
-        type,
-        color: props.tool?.color ?? '#ffd60a',
-        rects: [rect],
-        createdAt: new Date().toISOString()
-      })))
+      const root = textRoot.current
+      if (!root) return false
+      const timestamp = new Date().toISOString()
+      const created = pdfSelectedLines(root, range).flatMap(({ pageIndex, rect, text }): PdfAnnotation[] => {
+        const page = root.querySelector(`[data-page-index="${pageIndex}"]`)
+        const box = page?.getBoundingClientRect()
+        if (!box?.width || !box.height) return []
+        return [{
+          id: crypto.randomUUID(), attachmentId, pageIndex, type,
+          color: props.tool?.color ?? '#ffd60a',
+          rects: [{ x: (rect.x - box.left) / box.width, y: (rect.y - box.top) / box.height, width: rect.width / box.width, height: rect.height / box.height }],
+          quote: text.replace(/\s+/g, ' ').trim(),
+          createdAt: timestamp
+        }]
+      })
+      if (!created.length) return false
       commitAnnotations([...annotations, ...created])
       selection.removeAllRanges()
       props.onSelection?.(null)
@@ -832,6 +911,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
                 annotations={annotationsByPage.get(index) ?? noAnnotations}
                 tool={props.tool}
                 onRendered={onPageRendered}
+                collectReading={Boolean(props.onReadingFocus)}
                 onCommitInk={onCommitInk}
                 onErase={onErase}
                 onPlaceNote={onPlaceNote}
@@ -840,6 +920,20 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
             )
           })}
         </div>
+        {document && props.onEchoMark && (props.tool?.mode ?? 'browse') === 'browse' && [...(props.echoMarks?.values() ?? [])].map((mark) => {
+          const index = Number(/^p(\d+)-/.exec(mark.id)?.[1])
+          if (index < visible[2] || index > visible[3] || !sizes[index]) return null
+          const paragraph = pageReading.current.get(index)?.paragraphs.find((block) => block.id === mark.id)
+          if (!paragraph) return null
+          const left = pageLeft(sizes[index].width * scale, readerWidth)
+          return <button key={mark.id} type="button" className="reader-echo-mark" data-seen={mark.seen}
+            title={mark.label} aria-label={mark.label}
+            style={{ top: tops[index] + (paragraph.first.top + paragraph.first.height / 2) * scale - 9,
+              left: Math.max(left + 2, left + paragraph.first.left * scale - 25) }}
+            onPointerDown={(event) => { event.preventDefault(); event.stopPropagation() }}
+            onClick={(event) => props.onEchoMark?.(mark.id, event.currentTarget.getBoundingClientRect())}
+          />
+        })}
         {showsRail && props.sidenotes && (
           <SidenoteRail
             notes={props.sidenotes}
@@ -870,7 +964,7 @@ const maxPagePixels = 2 ** 24
 
 const releaseCanvas = releasePageCanvas
 
-const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revision, textRoot, interactive, index, size, scale, top, left, priority, missing, paperTone, annotations, tool, onRendered, onCommitInk, onErase, onPlaceNote, onLink }: {
+const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revision, textRoot, interactive, index, size, scale, top, left, priority, missing, paperTone, annotations, tool, onRendered, collectReading, onCommitInk, onErase, onPlaceNote, onLink }: {
   document: PDFDocumentProxy
   paperId: string
   attachmentId: string
@@ -887,7 +981,8 @@ const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revisio
   paperTone: boolean
   annotations: PdfAnnotation[]
   tool?: AnnotationTool
-  onRendered: () => void
+  onRendered: (page: number, text: string, paragraphs: PdfReadingParagraph[]) => void
+  collectReading: boolean
   onCommitInk: (pageIndex: number, path: Array<{ x: number; y: number }>) => void
   onErase: (id: string) => void
   onPlaceNote: (pageIndex: number, point: { x: number; y: number }) => void
@@ -1003,8 +1098,9 @@ const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revisio
       const container = textLayerRef.current.cloneNode(false) as HTMLDivElement
       container.removeAttribute('aria-busy')
       container.style.setProperty('--total-scale-factor', String(scale))
-      const textContent = await page.getTextContent()
+      const extracted = await page.getTextContent()
       if (cancelled) return
+      const textContent = withPDFWordSpaces(extracted)
       const dense = await renderDensePdfText(textContent, viewport, container, () => cancelled, textLayerRef.current)
       if (!dense) {
         textLayer = new pdfjs.TextLayer({ textContentSource: chunkTextContent(textContent, () => cancelled), container, viewport })
@@ -1019,7 +1115,7 @@ const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revisio
         liveContainer.replaceChildren(textFragment)
       }
       textReady.current = { document, scale }
-      onRendered()
+      onRendered(index, pdfPageText(textContent), collectReading ? pageReadingParagraphs(textContent, page, index) : [])
     }, 0)
     void layout.promise.catch((reason: unknown) => {
       if (!cancelled) console.error('Unable to lay out PDF text', index + 1, reason)
@@ -1135,25 +1231,6 @@ const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revisio
 })
 
 /** Joins the per-span rectangles of one text line into one rectangle. */
-function mergeLineRects(rects: Array<{ x: number; y: number; width: number; height: number }>): Array<{ x: number; y: number; width: number; height: number }> {
-  const sorted = [...rects].sort((a, b) => a.y - b.y || a.x - b.x)
-  const lines: Array<{ x: number; y: number; width: number; height: number }> = []
-  for (const rect of sorted) {
-    const line = lines.find((candidate) => Math.abs(candidate.y + candidate.height / 2 - (rect.y + rect.height / 2)) < Math.max(candidate.height, rect.height) * 0.5)
-    if (!line) lines.push({ ...rect })
-    else {
-      const right = Math.max(line.x + line.width, rect.x + rect.width)
-      const bottom = Math.max(line.y + line.height, rect.y + rect.height)
-      line.x = Math.min(line.x, rect.x)
-      line.y = Math.min(line.y, rect.y)
-      line.width = right - line.x
-      line.height = bottom - line.y
-    }
-  }
-  return lines
-}
-
-/** A DOM range over the concatenated text nodes of `root`. */
 export function rangeForOffsets(root: Node, start: number, end: number): Range | null {
   const walker = root.ownerDocument!.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let offset = 0

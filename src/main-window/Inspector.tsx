@@ -9,7 +9,7 @@ import { Icon } from '../ui/Icon'
 import { NoteMarkdown } from '../ui/NoteMarkdown'
 import { WritingPane } from '../writing/WritingPane'
 
-export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, selection, focusedNoteId, onFocusHandled, onCreateNote, onOpenNoteAnchor, onOpenWriting, onCreateWritingAbout, onOpenCitation }: {
+export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, selection, focusedNoteId, onFocusHandled, onCreateNote, onOpenNoteAnchor, onOpenWriting, onCreateWritingAbout, onOpenCitation, learning, hasNewEchoes }: {
   collapsed: boolean
   paper?: Paper
   itemTypes: ItemTypeResolution
@@ -23,6 +23,8 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
   onOpenNoteAnchor: (note: Note) => void
   onOpenWriting: (id: string) => void
   onCreateWritingAbout: (paper: Paper) => void
+  learning: React.ReactNode
+  hasNewEchoes: boolean
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
 }): JSX.Element {
   const { t, snapshot } = useApp()
@@ -36,7 +38,7 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
           label={t('Inspector')}
           value={mode}
           onChange={onMode}
-          options={[{ value: 'paper', title: t('Paper') }, { value: 'writing', title: t('Writing') }]}
+          options={[{ value: 'paper', title: t('Paper') }, { value: 'learning', title: hasNewEchoes ? `${t('Echoes')} ·` : t('Echoes') }, { value: 'writing', title: t('Writing') }]}
         />
       </div>
       {mode === 'paper' ? (
@@ -54,6 +56,8 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
             <span>{t('No Paper Selected')}</span>
           </div>
         )
+      ) : mode === 'learning' ? (
+        <div className="inspector-scroll">{learning ?? <div className="echoes-empty secondary">{t('No Paper Selected')}</div>}</div>
       ) : (
         <WritingPane presentation="inspector" onOpenCitation={onOpenCitation} />
       )}

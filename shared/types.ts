@@ -1,3 +1,4 @@
+import type { LearningConcept, LearningEcho, LearningQuery } from './learning'
 // Domain and IPC contracts shared by the main process, preload bridge, and renderer.
 // The shapes mirror the native Freddie SwiftData models so both apps describe a
 // library the same way.
@@ -18,7 +19,7 @@ export type AttachmentSource =
 
 export type ReaderMode = 'html' | 'pdf' | 'bilingualPDF' | 'translatedPDF'
 export type TranslationDisplayMode = 'original' | 'bilingual' | 'translated'
-export type InspectorMode = 'paper' | 'writing'
+export type InspectorMode = 'paper' | 'learning' | 'writing'
 export type ReaderAppearance = 'default' | 'paper'
 export type AppLanguage = 'system' | 'en' | 'zh-Hans'
 export type TargetLanguageCode = 'EN' | 'zh-CN'
@@ -166,6 +167,7 @@ export interface AppSettings {
   scannedPageModelId?: string
   assistantModelId?: string
   assistantWebSearch: boolean
+  selectionAutoAction: 'off' | 'translate' | 'gloss'
   /** Shows the optional arXiv LaTeX source translation route in the reader. */
   latexTranslationEnabled: boolean
   inspectorCollapsed: boolean
@@ -189,6 +191,7 @@ export interface WritingCitationRecord {
   pageIndex?: number
   htmlSelector?: string
   quotePrefix?: string
+  passage?: string
 }
 
 export interface WritingMetadata {
@@ -247,6 +250,7 @@ export type ImportRequest =
   | { type: 'pdf'; paths?: string[]; operationId: string }
 
 export interface NoteSelectionContext {
+  translated?: boolean
   attachmentId?: string
   quote: string
   pageIndex?: number
@@ -344,6 +348,7 @@ export interface AssistantConversation {
 export type AssistantHistoryAnchor = Pick<AssistantConversation, 'selectionIdentity' | 'selection'>
 
 export interface AssistantRequest {
+  selectionMode?: 'bubble' | 'gloss'
   requestId: string
   paperId: string
   action: SelectionAssistantAction
@@ -397,6 +402,7 @@ export interface PdfAnnotation {
   paths?: Array<Array<{ x: number; y: number }>>
   contents?: string
   createdAt: string
+  quote?: string
   /** The stored record it was read from; saved unchanged while the annotation is. */
   record?: PdfAnnotationRecord
 }
@@ -536,12 +542,21 @@ export interface FreddieAPI {
     /** Shows the newest translated LaTeX project of the paper in the file manager. */
     revealLatexSource(paperId: string): Promise<void>
   }
+  learning: {
+    echoes(query: LearningQuery): Promise<LearningEcho[]>
+    recall(quote: string): Promise<LearningConcept[]>
+    rename(name: string, target: string): Promise<void>
+    dismiss(context: { paperId: string } | { writingId: string }, paperId: string, id: string): Promise<void>
+    forget(paperId: string, id: string): Promise<void>
+    onChange(listener: () => void): () => void
+  }
   assistant: {
     run(request: AssistantRequest): Promise<void>
     stop(requestId: string): Promise<void>
     onEvent(listener: (event: AssistantStreamEvent) => void): () => void
     conversation(paperId: string, selectionIdentity: string): Promise<AssistantConversation | null>
     saveConversation(paperId: string, conversation: AssistantConversation): Promise<void>
+    deleteConversation(paperId: string, identity: string): Promise<void>
     historyAnchors(paperId: string): Promise<AssistantHistoryAnchor[]>
   }
   annotations: {

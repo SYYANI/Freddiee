@@ -1,3 +1,7 @@
+import type { LearningEvent } from '../../shared/learning'
+import { useLearningEchoes } from '../learning/useLearningEchoes'
+import { EchoesPane } from '../learning/Echoes'
+import type { ReadingFocus } from '../readers/readingFocus'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ImportProgress, InspectorMode, NativeLibraryImportEvent, NativeLibraryImportResult, Note, NoteNavigationRequest, NoteSelectionContext, Paper } from '../../shared/types'
 import { emptyFilter, filterGrouping, groupLibrary, isFilterActive, matchesFilter, orderedPaperIds, resolveItemTypes, type LibraryFilter } from '../../shared/library'
@@ -57,6 +61,13 @@ export function MainWindow(): JSX.Element {
   const [adding, setAdding] = useState(false)
   const [folderPrompt, setFolderPrompt] = useState<FolderPrompt | null>(null)
   const [filter, setFilter] = useState<LibraryFilter>(emptyFilter)
+  const [readingFocus, setReadingFocus] = useState<ReadingFocus | null>(null)
+  const [seenEchoes, setSeenEchoes] = useState<Set<string>>(() => new Set())
+  const [acknowledgedEchoes, setAcknowledgedEchoes] = useState<Set<string>>(() => new Set())
+  const openEchoes = useCallback((subjects: string[]) => {
+    setSeenEchoes((seen) => new Set([...seen, ...subjects]))
+    setAcknowledgedEchoes((seen) => new Set([...seen, ...subjects]))
+  }, [])
   const [selection, setSelection] = useState<NoteSelectionContext | null>(null)
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
   const [sidenoteFocusId, setSidenoteFocusId] = useState<string | null>(null)
@@ -73,6 +84,12 @@ export function MainWindow(): JSX.Element {
   const itemTypes = useMemo(() => resolveItemTypes(papers, snapshot.attachments, snapshot.itemTypeAssignments), [papers, snapshot.attachments, snapshot.itemTypeAssignments])
   const grouping = useMemo(() => groupLibrary(papers, snapshot.folders, snapshot.memberships), [papers, snapshot.folders, snapshot.memberships])
   const selectedPaper: Paper | undefined = papers.find((paper) => paper.id === selectedId) ?? papers[0]
+  const echoes = useLearningEchoes(readingFocus?.paperId === selectedPaper?.id ? readingFocus : null)
+  const showingEchoes = !settings.inspectorCollapsed && settings.inspectorMode === 'learning'
+  useEffect(() => {
+    if (showingEchoes && echoes.length) setAcknowledgedEchoes((seen) => new Set([...seen, ...echoes.map((echo) => echo.event.subject)]))
+  }, [showingEchoes, echoes])
+
 
   const visibleGrouping = useMemo(() => {
     if (!isFilterActive(filter)) return grouping
@@ -97,6 +114,7 @@ export function MainWindow(): JSX.Element {
   const select = useCallback((paperId?: string) => {
     setSelectedId(paperId)
     setSelection(null)
+    setReadingFocus(null)
     setFocusedNoteId(null)
     setSidenoteFocusId(null)
     void window.freddie.library.selectPaper(paperId)
@@ -215,11 +233,11 @@ export function MainWindow(): JSX.Element {
     }
   }
 
-  const quoteInWriting = async (quoteSelection: NoteSelectionContext, citeOnly: boolean): Promise<void> => {
-    if (!selectedPaper || !quoteSelection.quote.trim()) return
-    const year = selectedPaper.publishedAt ? new Date(selectedPaper.publishedAt).getFullYear() : undefined
-    const label = citationLabel(selectedPaper.authors, selectedPaper.title, year, quoteSelection.pageIndex)
-    const citation = citationFromSelection(selectedPaper.id, quoteSelection)
+  const quoteInWriting = async (quoteSelection: NoteSelectionContext, citeOnly: boolean, sourcePaper = selectedPaper): Promise<void> => {
+    if (!sourcePaper || !quoteSelection.quote.trim()) return
+    const year = sourcePaper.publishedAt ? new Date(sourcePaper.publishedAt).getFullYear() : undefined
+    const label = citationLabel(sourcePaper.authors, sourcePaper.title, year, quoteSelection.pageIndex)
+    const citation = citationFromSelection(sourcePaper.id, quoteSelection)
     const markdown = citeOnly ? inlineCitationMarkdown(label, citation) : quoteCitationMarkdown(quoteSelection.quote, label, citation)
     try {
       let writing = snapshot.writings.find((item) => item.id === settings.currentWritingId) ?? snapshot.writings[0]
@@ -235,6 +253,15 @@ export function MainWindow(): JSX.Element {
     } catch (error) {
       await alertError(t('Unable to Quote in Writing'), errorText(error), t('OK'))
     }
+  }
+
+  const quoteEcho = (event: LearningEvent): void => {
+    const paper = papers.find((item) => item.id.toUpperCase() === event.paperID)
+    if (!paper || !event.quote) return
+    void quoteInWriting({
+      attachmentId: event.attachmentID?.toLowerCase(), pageIndex: event.pageIndex,
+      htmlSelector: event.htmlSelector, quote: event.quote
+    }, false, paper)
   }
 
   const openCitation = (destination: string, title?: string, quote?: string): void => {
@@ -432,6 +459,13 @@ export function MainWindow(): JSX.Element {
           onToggleInspector={() => setInspectorCollapsed(inspectorOpen)}
           selection={selection}
           onSelection={setSelection}
+          onReadingFocus={setReadingFocus}
+          echoAttachmentId={readingFocus?.attachmentId}
+          echoes={echoes}
+          seenEchoes={seenEchoes}
+          onEchoesOpened={openEchoes}
+          onOpenCitation={openCitation}
+          onQuoteEcho={quoteEcho}
           onCreateNote={(asSidenote) => void createNote(asSidenote)}
           onSaveAssistantNote={saveAssistantNote}
           onQuoteInWriting={(quoteSelection, citeOnly) => void quoteInWriting(quoteSelection, citeOnly)}
@@ -455,6 +489,9 @@ export function MainWindow(): JSX.Element {
         notes={notes}
         mode={settings.inspectorMode}
         onMode={setInspectorMode}
+        hasNewEchoes={!showingEchoes && echoes.some((echo) => !acknowledgedEchoes.has(echo.event.subject))}
+        learning={selectedPaper ? <EchoesPane echoes={echoes} seen={seenEchoes} context={{ paperId: selectedPaper.id }}
+          onOpened={openEchoes} onOpenCitation={openCitation} onQuote={quoteEcho} /> : null}
         selection={selection}
         focusedNoteId={inspectorOpen ? focusedNoteId : null}
         onFocusHandled={() => setFocusedNoteId(null)}

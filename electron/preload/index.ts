@@ -92,12 +92,21 @@ const api: FreddieAPI = {
     revealLog: (path) => invoke('translation:reveal-log', path),
     revealLatexSource: (paperId) => invoke('translation:reveal-latex-source', paperId)
   },
+  learning: {
+    echoes: (query) => invoke('learning:echoes', query),
+    recall: (quote) => invoke('learning:recall', quote),
+    rename: (name, target) => invoke('learning:rename', name, target),
+    dismiss: (context, paperId, id) => invoke('learning:dismiss', context, paperId, id),
+    forget: (paperId, id) => invoke('learning:forget', paperId, id),
+    onChange: (listener) => subscribe('learning:changed', listener)
+  },
   assistant: {
     run: (request) => invoke('assistant:run', request),
     stop: (requestId) => invoke('assistant:stop', requestId),
     onEvent: (listener) => subscribe('assistant:event', listener),
     conversation: (paperId, identity) => invoke('assistant:conversation', paperId, identity),
     saveConversation: (paperId, conversation) => invoke('assistant:save-conversation', paperId, conversation),
+    deleteConversation: (paperId, identity) => invoke('assistant:delete-conversation', paperId, identity),
     historyAnchors: (paperId) => invoke('assistant:history', paperId)
   },
   annotations: {

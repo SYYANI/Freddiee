@@ -1,29 +1,39 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { SelectionRecall } from '../learning/SelectionRecall'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import type { AssistantConversation, AssistantSource, AssistantTurn, NoteSelectionContext, SelectionAssistantAction } from '../../shared/types'
 import { useT } from '../app/context'
-import { errorText, popupMenu } from '../app/native'
+import { confirmDestructive, errorText, popupMenu } from '../app/native'
 import { Icon } from '../ui/Icon'
 import { NoteMarkdown } from '../ui/NoteMarkdown'
 import { Spinner } from '../ui/controls'
+import { QuickTranslationBubble } from './QuickTranslationBubble'
+import { nearbySelectionContext } from './quickTranslation'
 
 export function selectionIdentity(selection: NoteSelectionContext): string {
   const quote = selection.quote.split(/\s+/).filter(Boolean).join(' ')
-  return [selection.attachmentId ?? '', selection.pageIndex ?? '', selection.htmlSelector ?? '', quote.slice(0, 400)].join('|')
+  return JSON.stringify([selection.attachmentId, selection.pageIndex, selection.htmlSelector, quote])
 }
 
-export function SelectionAssistant({ paperId, selection, conversationIdentity, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated }: {
+export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, anchor, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation }: {
   paperId: string
   selection: NoteSelectionContext
   conversationIdentity?: string
+  autoAction?: 'translate' | 'gloss'
+  language?: string
+  model?: string
+  anchor?: NoteSelectionContext['rect']
+  container?: RefObject<HTMLDivElement>
   onConversationSaved?: () => void
   onInteraction: () => void
   onDismiss: () => void
   onSaveNote: (selection: NoteSelectionContext, markdown: string, existingNoteId?: string) => Promise<string>
   onQuoteInWriting?: (selection: NoteSelectionContext, citeOnly: boolean) => void
   onSourceActivated: (source: AssistantSource) => void
+  onOpenCitation?: (destination: string, title?: string, quote?: string) => void
 }): JSX.Element {
   const t = useT()
-  const identity = conversationIdentity ?? selectionIdentity(selection)
+  // Preserve the stored identity format for conversations saved by earlier versions.
+  const identity = conversationIdentity ?? [selection.attachmentId ?? '', selection.pageIndex ?? '', selection.htmlSelector ?? '', selection.quote.replace(/\s+/g, ' ').trim().slice(0, 400)].join('|')
   const [action, setAction] = useState<SelectionAssistantAction | null>(null)
   const [enteringQuestion, setEnteringQuestion] = useState(false)
   const [question, setQuestion] = useState('')
@@ -36,6 +46,10 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
   const [error, setError] = useState<string>()
   const [savedNoteId, setSavedNoteId] = useState<string>()
   const [saved, setSaved] = useState(false)
+  const [restored, setRestored] = useState(false)
+  const [hasConversation, setHasConversation] = useState(false)
+  const [interacted, setInteracted] = useState(false)
+  const automaticRequest = useRef<string>()
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const requestId = useRef<string>()
   const restoreGeneration = useRef(0)
@@ -53,11 +67,16 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
     setEnteringQuestion(false)
     setWorking(false)
     setPendingQuestion(null)
+    setRestored(false)
+    setHasConversation(false)
     requestId.current = undefined
     const generation = ++restoreGeneration.current
     let cancelled = false
     void window.freddie.assistant.conversation(paperId, identity).then((conversation) => {
-      if (cancelled || generation !== restoreGeneration.current || !conversation) return
+      if (cancelled || generation !== restoreGeneration.current) return
+      setRestored(true)
+      if (!conversation) return
+      setHasConversation(true)
       setAction(conversation.action)
       setTurns(conversation.turns)
       setSavedNoteId(conversation.savedNoteId)
@@ -77,6 +96,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
     if (event.type === 'progress') setProgress(event.text ?? '')
     if (event.type === 'partial') setPartial(event.text ?? '')
     if (event.type === 'error') {
+      requestId.current = undefined
       setError(event.text)
       setWorking(false)
       setPendingQuestion(null)
@@ -88,13 +108,15 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
       setPartial('')
       const next = [...turns, { question: pendingQuestion ?? '', answer: event.text ?? '', sources: event.sources ?? [] }]
       setTurns(next)
+      setHasConversation(true)
       persist(next)
       setPendingQuestion(null)
     }
   }), [paperId, identity, pendingQuestion, action, savedNoteId, turns])
 
   useEffect(() => {
-    conversationEnd.current?.scrollIntoView({ block: 'end' })
+    const scroller = conversationEnd.current?.parentElement
+    if (scroller) scroller.scrollTop = scroller.scrollHeight
   }, [turns.length, partial, pendingQuestion])
 
   const persist = (next: AssistantTurn[], noteId = savedNoteId): void => {
@@ -106,9 +128,9 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
     })
   }
 
-  const run = (nextAction: SelectionAssistantAction, nextQuestion: string | null, history: AssistantTurn[]): void => {
+  const run = (nextAction: SelectionAssistantAction, nextQuestion: string | null, history: AssistantTurn[], quickGloss = false): void => {
     ++restoreGeneration.current
-    onInteraction()
+    if (!quickGloss) onInteraction()
     setAction(nextAction)
     setError(undefined)
     setWorking(true)
@@ -117,21 +139,54 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
     setProgress(t('Collecting paper context...'))
     const id = crypto.randomUUID()
     requestId.current = id
+    if (quickGloss) automaticRequest.current = id
     void window.freddie.assistant.run({
       requestId: id,
       paperId,
       action: nextAction,
-      selection: { ...selection, rect: undefined },
+      selection: { ...selection, rect: undefined, context: quickGloss ? nearbySelectionContext(selection.quote, selection.context) : selection.context },
+      selectionMode: quickGloss ? 'gloss' : undefined,
       question: nextQuestion ?? undefined,
       conversation: history
     }).catch((reason: unknown) => {
       if (requestId.current !== id) return
+      requestId.current = undefined
       setError(errorText(reason))
       setWorking(false)
     })
   }
 
+  useEffect(() => {
+    if (!restored || hasConversation || interacted || autoAction !== 'gloss') return
+    const timer = setTimeout(() => run('explain', null, [], true), 600)
+    return () => clearTimeout(timer)
+  }, [restored, hasConversation, interacted, autoAction])
+
+  useEffect(() => {
+    if (autoAction === 'gloss' || !requestId.current || requestId.current !== automaticRequest.current) return
+    const id = requestId.current
+    requestId.current = undefined
+    void window.freddie.assistant.stop(id)
+    setAction(null)
+    setWorking(false)
+    setPartial('')
+    setPendingQuestion(null)
+  }, [autoAction])
+
+  const removeConversation = async (): Promise<void> => {
+    if (!await confirmDestructive(t('Delete Conversation?'), t('This removes the saved conversation and its mark in the reader.'), t('Delete'), t('Cancel'))) return
+    try {
+      await window.freddie.assistant.deleteConversation(paperId, identity)
+      setHasConversation(false)
+      onConversationSaved?.()
+      onDismiss()
+    } catch (reason) {
+      setError(errorText(reason))
+    }
+  }
+
   const start = (nextAction: SelectionAssistantAction): void => {
+    setInteracted(true)
     if (nextAction === 'ask') {
       onInteraction()
       setEnteringQuestion(true)
@@ -205,7 +260,10 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
   }
 
   return (
-    <div className="selection-assistant" onPointerDown={onInteraction}>
+    <>
+    {restored && !hasConversation && !interacted && autoAction === 'translate' && language && model && container &&
+      <QuickTranslationBubble paperId={paperId} selection={selection} language={language} model={model} anchor={anchor} container={container} />}
+    <div className="selection-assistant" onPointerDown={() => { setInteracted(true); onInteraction() }}>
       {action && (
         <div className="assistant-card assistant-material" style={size ? { width: size.width, height: size.height } : undefined}>
           <div className="resize-corner tl" onPointerDown={(event) => beginResize(event, 'tl')} title={t('Resize AI window')} />
@@ -230,7 +288,10 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
                 <Icon name="stop.circle.fill" size={15} />
               </button>
             )}
-            <button type="button" className="plain-icon" title={t('Close')} aria-label={t('Close')} onClick={() => { stop(); setAction(null); setTurns([]) }}>
+            {hasConversation && !working && <button type="button" className="plain-icon" title={t('Delete Conversation')} aria-label={t('Delete Conversation')} onClick={() => void removeConversation()}>
+              <Icon name="trash" size={14} />
+            </button>}
+            <button type="button" className="plain-icon" title={t('Close')} aria-label={t('Close')} onClick={() => { stop(); requestId.current = undefined; setWorking(false); setAction(null); setTurns([]) }}>
               <Icon name="xmark" size={14} />
             </button>
           </div>
@@ -292,6 +353,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
           )}
         </div>
       )}
+      {!action && onOpenCitation && <SelectionRecall quote={selection.quote} onOpenCitation={onOpenCitation} />}
       {enteringQuestion ? (
         <div className="assistant-question-field assistant-material">
           <input
@@ -323,6 +385,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, o
         </div>
       )}
     </div>
+    </>
   )
 }
 

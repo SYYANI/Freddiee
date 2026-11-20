@@ -59,3 +59,22 @@ it('keeps selection and undo controls owned by the active PDF pane when the othe
   expect(onAnnotationState.mock.lastCall).toEqual([empty])
   expect(onAnnotationState).toHaveBeenCalledTimes(2)
 })
+
+it('keeps original pages beyond a partial translation available and reports only their reading focus', async () => {
+  const onReadingFocus = vi.fn(), onPageChange = vi.fn()
+  await act(async () => root.render(createElement(DualPdfView, {
+    paperId: 'paper', original: { url: 'original', attachmentId: 'original', label: 'Original' },
+    translated: { url: 'translated', attachmentId: 'translated', label: 'Translation', maxPage: 2 },
+    pageIndex: 4, onPageChange, onReadingFocus, appearance: 'default', findTarget: 'original'
+  })))
+  expect(readers.get('original')?.maxPage).toBeUndefined()
+  expect(readers.get('original')?.pageIndex).toBe(4)
+  expect(readers.get('translated')?.maxPage).toBe(2)
+  expect(readers.get('translated')?.onReadingFocus).toBeUndefined()
+  await act(async () => {
+    readers.get('original')!.onPageChange(5)
+    readers.get('original')!.onReadingFocus!({ paperId: 'paper', attachmentId: 'original', pageIndices: [5], blocks: [] })
+  })
+  expect(onPageChange).toHaveBeenCalledWith(5)
+  expect(onReadingFocus.mock.lastCall?.[0]).toMatchObject({ attachmentId: 'original', pageIndices: [5] })
+})

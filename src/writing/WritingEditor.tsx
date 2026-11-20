@@ -15,10 +15,11 @@ export interface WritingEditorHandle {
  * The writing's Markdown, edited as text with live styling. Saves shortly after typing stops
  * and when the editor goes away.
  */
-export function WritingEditor({ writingId, initialText, onChange, onOpenLink, focusToken, maximumWidth, placeholder, handleRef }: {
+export function WritingEditor({ writingId, initialText, onChange, onCaret, onOpenLink, focusToken, maximumWidth, placeholder, handleRef }: {
   writingId: string
   initialText: string
   onChange: (text: string) => void
+  onCaret?: (position: number) => void
   onOpenLink: (destination: string, title: string | undefined, text: string, position: number) => void
   focusToken: number
   maximumWidth?: number
@@ -28,6 +29,8 @@ export function WritingEditor({ writingId, initialText, onChange, onOpenLink, fo
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>()
   const change = useRef(onChange)
+  const caret = useRef(onCaret)
+  caret.current = onCaret
   const openLink = useRef(onOpenLink)
   change.current = onChange
   openLink.current = onOpenLink
@@ -51,12 +54,14 @@ export function WritingEditor({ writingId, initialText, onChange, onOpenLink, fo
           ),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) change.current(update.state.doc.toString())
+            if (update.docChanged || update.selectionSet) caret.current?.(update.state.selection.main.head)
           }),
           EditorView.contentAttributes.of({ spellcheck: 'true', 'aria-label': 'Writing' })
         ]
       })
     })
     view.current = editor
+    caret.current?.(editor.state.selection.main.head)
     if (handleRef) {
       handleRef.current = {
         replaceAll: (text) => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } }),

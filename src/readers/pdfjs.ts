@@ -1,3 +1,4 @@
+import { pdfPageText } from '../../shared/pdfText'
 import * as pdfjs from 'pdfjs-dist'
 import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import jbig2URL from 'pdfjs-dist/wasm/jbig2.wasm?url'
@@ -77,7 +78,7 @@ export async function pageTexts(document: PDFDocumentProxy): Promise<string[]> {
   const texts: string[] = []
   for (let index = 1; index <= document.numPages; index += 1) {
     const content = await (await document.getPage(index)).getTextContent()
-    texts.push(content.items.map((item) => ('str' in item ? item.str : '')).join(''))
+    texts.push(pdfPageText(content))
   }
   return texts
 }

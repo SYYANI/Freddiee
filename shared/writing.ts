@@ -228,5 +228,31 @@ export function wordCount(markdown: string): number {
 }
 
 export function citationRecords(markdown: string): WritingCitationRecord[] {
-  return citationsIn(markdown)
+  const records: WritingCitationRecord[] = []
+  let fence: string | undefined
+  let quote: string[] = []
+  let separated = false
+  for (const line of markdown.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (marker && !fence) { fence = marker; quote = []; continue }
+    if (fence) {
+      if (marker?.startsWith(fence) && line.trim() === marker) fence = undefined
+      continue
+    }
+    const quoted = /^\s*>\s?/.test(line)
+    const citations = citationsIn(line)
+    const passage = normalizeSpace(quote.join(' '))
+    for (const citation of citations) {
+      const prefix = citation.quotePrefix
+      records.push(quoted && passage && passage !== prefix && (!prefix || passage.toLowerCase().startsWith(prefix.toLowerCase()))
+        ? { ...citation, passage } : citation)
+    }
+    if (!quoted || citations.length) { quote = []; separated = false; continue }
+    const text = visibleLineText(line)
+    if (!text) { separated = true; continue }
+    if (separated) quote = []
+    quote.push(text)
+    separated = false
+  }
+  return records
 }

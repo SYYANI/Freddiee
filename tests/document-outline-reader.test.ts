@@ -43,6 +43,7 @@ function props(): ReaderPaneProps {
     paper: { id: 'paper', title: 'Test', authors: [], abstract: '', categories: [], tags: [], isFavorite: false, createdAt: timestamp, modifiedAt: timestamp },
     attachments: [{ id: 'pdf', paperId: 'paper', kind: 'pdf', source: 'localImport', filename: 'paper.pdf', createdAt: timestamp }],
     notes: [], inspectorCollapsed: false, onToggleInspector: vi.fn(), selection: { quote: 'Selected text', pageIndex: 0 }, onSelection: vi.fn(),
+    onReadingFocus: vi.fn(), echoes: [], seenEchoes: new Set(), onEchoesOpened: vi.fn(), onOpenCitation: vi.fn(), onQuoteEcho: vi.fn(),
     onCreateNote: vi.fn(), onSaveAssistantNote: vi.fn(async () => ''), onQuoteInWriting: vi.fn(), navigation: null, onNavigationHandled: vi.fn(),
     sidenoteFocusId: null, onSidenoteFocusHandled: vi.fn(), onAddPaper: vi.fn(), onArxivLink: vi.fn(), findToken: 0, toast: null, showToast: vi.fn(), libraryEmpty: false
   }
@@ -74,4 +75,14 @@ describe('reader outline integration', () => {
     expect(container.querySelector('.outline-empty')?.textContent).toBe('The original PDF is required to read its contents.')
     expect(window.freddie.outline.load).not.toHaveBeenCalled()
   })
+})
+
+it('shows the HTML/PDF format switcher only when both formats exist', async () => {
+  const input = props()
+  await act(async () => root.render(createElement(ReaderPane, input)))
+  expect(container.querySelector('[aria-label="Reader"]')).toBeNull()
+  const html = { ...input.attachments[0], id: 'html', kind: 'html' as const, filename: 'article.html' }
+  await act(async () => root.render(createElement(ReaderPane, { ...input, attachments: [...input.attachments, html] })))
+  expect(container.querySelector('[aria-label="Reader"]')?.textContent).toContain('HTML')
+  expect(container.querySelector('[aria-label="Reader"]')?.textContent).toContain('PDF')
 })

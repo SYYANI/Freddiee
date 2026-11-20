@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { LearningEcho, LearningEvent } from '../../shared/learning'
+import { EchoFan } from '../learning/Echoes'
+import { groupEchoesByBlock, type EchoMark, type ReadingFocus } from '../readers/readingFocus'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Attachment, AssistantHistoryAnchor, AssistantSource, Note, NoteNavigationRequest, NoteSelectionContext, Paper, ReaderMode, TranslationDisplayMode, TranslationEvent } from '../../shared/types'
 import { firstAttachment, isCompleteTranslation, isPartialTranslation, latestAttachment, resolvedReaderMode } from '../../shared/library'
 import { sourceMetadata } from '../../shared/digest'
@@ -13,7 +16,8 @@ import { HtmlView, type RegionEditState } from '../readers/HtmlView'
 import type { FindOptions, FindRequest, FindStatus } from '../readers/find'
 import { FindBar } from '../overlays/FindBar'
 import { TranslationCapsule, type CapsulePhase } from '../overlays/TranslationCapsule'
-import { SelectionAssistant } from '../overlays/SelectionAssistant'
+import { SelectionAssistant, selectionIdentity } from '../overlays/SelectionAssistant'
+import { quickTranslationEligible } from '../overlays/quickTranslation'
 import { HtmlSidenotes } from './HtmlSidenotes'
 import { translationMenuEntries } from './translationMenu'
 import { DocumentOutlinePanel } from '../readers/DocumentOutlinePanel'
@@ -51,6 +55,13 @@ export interface ReaderPaneProps {
   onToggleInspector: () => void
   selection: NoteSelectionContext | null
   onSelection: (selection: NoteSelectionContext | null) => void
+  onReadingFocus: (focus: ReadingFocus | null) => void
+  echoAttachmentId?: string
+  echoes: LearningEcho[]
+  seenEchoes: ReadonlySet<string>
+  onEchoesOpened: (subjects: string[]) => void
+  onOpenCitation: (destination: string, title?: string, quote?: string) => void
+  onQuoteEcho: (event: LearningEvent) => void
   onCreateNote: (asSidenote: boolean) => void
   onSaveAssistantNote: (selection: NoteSelectionContext, markdown: string, existingNoteId?: string) => Promise<string>
   onQuoteInWriting: (selection: NoteSelectionContext, citeOnly: boolean) => void
@@ -81,6 +92,25 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const readingState = snapshot.readingStates.find((state) => state.paperId === paper?.id)
 
   const [readerMode, setReaderMode] = useState<ReaderMode>('pdf')
+  const [fan, setFan] = useState<{ id: string; rect: DOMRect }>()
+  const closeFan = useCallback(() => setFan(undefined), [])
+  const readingAttachmentId = readerMode === 'html' ? html?.id : readerMode === 'translatedPDF' ? undefined : sourcePDF?.id
+  const echoGroups = useMemo(() => groupEchoesByBlock(props.echoAttachmentId === readingAttachmentId ? props.echoes : []), [props.echoes, props.echoAttachmentId, readingAttachmentId])
+  const echoMarks = useMemo(() => new Map<string, EchoMark>([...echoGroups].map(([id, echoes]) => [id, {
+    id, label: t('Related passages (%lld)', echoes.length), seen: echoes.every((echo) => props.seenEchoes.has(echo.event.subject))
+  }])), [echoGroups, props.seenEchoes, t])
+  const openFan = useCallback((id: string, rect: DOMRect) => {
+    const echoes = echoGroups.get(id)
+    if (!echoes?.length) return
+    props.onEchoesOpened(echoes.map((echo) => echo.event.subject))
+    setFan({ id, rect })
+  }, [echoGroups, props.onEchoesOpened])
+  // Reset the old attachment's focus before the new view reports its first visible blocks.
+  useLayoutEffect(() => {
+    props.onReadingFocus(null)
+    setSelectionGesture(false)
+    closeFan()
+  }, [paper?.id, readerMode, readingAttachmentId, props.onReadingFocus, closeFan])
   const [lastPDFMode, setLastPDFMode] = useState<ReaderMode>('pdf')
   const [displayMode, setDisplayMode] = useState<TranslationDisplayMode>('bilingual')
   const [pageIndex, setPageIndex] = useState(0)
@@ -105,7 +135,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [tool, setTool] = useState<AnnotationTool>({ mode: 'browse', color: '#ffd60a', lineWidth: 2 })
   const [annotationState, setAnnotationState] = useState<AnnotationState>({ canUndo: false, canRedo: false, hasTextSelection: false })
   const [pendingTextNote, setPendingTextNote] = useState<{ side?: DualSide; pageIndex: number; point: { x: number; y: number } } | null>(null)
+  const [selectionGesture, setSelectionGesture] = useState(false)
   const [assistantSelection, setAssistantSelection] = useState<NoteSelectionContext | null>(null)
+  const [selectionPosition, setSelectionPosition] = useState<{ attachmentId: string; rect: NoteSelectionContext['rect'] }>()
+  const updateSelectionPosition = useCallback((attachmentId: string, rect: NoteSelectionContext['rect']) => {
+    setSelectionPosition({ attachmentId, rect })
+  }, [])
   const [assistantHistoryIdentity, setAssistantHistoryIdentity] = useState<string>()
   const [assistantHistoryOpenToken, setAssistantHistoryOpenToken] = useState(0)
   const assistantHistory = useAssistantHistory(paper?.id)
@@ -298,20 +333,21 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   // MARK: Selection and assistant
 
-  const handleSelection = (selection: NoteSelectionContext | null): void => {
+  const handleSelection = useCallback((selection: NoteSelectionContext | null): void => {
     props.onSelection(selection)
     clearTimeout(dismissTimer.current)
     if (selection) {
       setAssistantHistoryIdentity(undefined)
       assistantPinned.current = false
       setAssistantSelection(selection)
+      if (selection.attachmentId) updateSelectionPosition(selection.attachmentId, selection.rect)
       return
     }
     if (assistantPinned.current) return
     dismissTimer.current = setTimeout(() => {
       if (!assistantPinned.current) setAssistantSelection(null)
     }, 350)
-  }
+  }, [props.onSelection, updateSelectionPosition])
 
   const openAssistantHistory = (anchor: AssistantHistoryAnchor, selection: NoteSelectionContext): void => {
     handleSelection(selection)
@@ -401,16 +437,26 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const activePdf = (): PdfViewHandle | null => readerMode === 'bilingualPDF' ? dualRef.current?.active() ?? null : pdfRef.current
 
   const showToolsMenu = async (anchor: HTMLElement): Promise<void> => {
+    const selectionModes = [
+      { id: 'auto:translate', label: t('Translate on Selection'), type: 'checkbox' as const, checked: settings.selectionAutoAction === 'translate' },
+      { id: 'auto:gloss', label: t('Translate and Explain on Selection'), type: 'checkbox' as const, checked: settings.selectionAutoAction === 'gloss' }
+    ]
+    const toggleSelectionMode = (mode: 'translate' | 'gloss'): void => {
+      void window.freddie.settings.save({ selectionAutoAction: settings.selectionAutoAction === mode ? 'off' : mode })
+    }
     if (readerMode === 'html') {
       const choice = await popupMenu([
         { id: 'smaller', label: t('Decrease Font Size'), enabled: fontSize > 13 },
         { id: 'larger', label: t('Increase Font Size'), enabled: fontSize < 28 },
         { type: 'separator' },
-        { id: 'reset', label: t('Reset Font Size'), enabled: fontSize !== 17 }
+        { id: 'reset', label: t('Reset Font Size'), enabled: fontSize !== 17 },
+        { type: 'separator' },
+        selectionModes[0]
       ], anchor)
       if (choice === 'smaller') setFontSize(fontSize - 1)
       if (choice === 'larger') setFontSize(fontSize + 1)
       if (choice === 'reset') setFontSize(17)
+      if (choice === 'auto:translate') toggleSelectionMode('translate')
       return
     }
     const modeItem = (mode: AnnotationTool['mode'], label: string) => ({ id: `mode:${mode}`, label, type: 'checkbox' as const, checked: tool.mode === mode })
@@ -428,10 +474,13 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       { label: t('Drawing Width'), submenu: [[1, 'Thin'], [2, 'Medium'], [5, 'Thick']].map(([width, title]) => ({ id: `width:${width}`, label: t(String(title)), type: 'checkbox' as const, checked: tool.lineWidth === width })) },
       { type: 'separator' },
       { id: 'undo', label: t('Undo PDF Annotation'), enabled: annotationState.canUndo },
-      { id: 'redo', label: t('Redo PDF Annotation'), enabled: annotationState.canRedo }
+      { id: 'redo', label: t('Redo PDF Annotation'), enabled: annotationState.canRedo },
+      { type: 'separator' },
+      ...selectionModes
     ], anchor)
     if (!choice) return
     const [kind, value] = choice.split(':')
+    if (kind === 'auto' && (value === 'translate' || value === 'gloss')) toggleSelectionMode(value)
     if (kind === 'mode') setTool({ ...tool, mode: value as AnnotationTool['mode'] })
     if (kind === 'markup') activePdf()?.applyMarkup(value as 'highlight' | 'underline' | 'strikeOut')
     if (kind === 'color') setTool({ ...tool, color: value })
@@ -709,6 +758,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           onFindStatus={setFindStatus}
           navigation={readerNavigation}
           onSelection={handleSelection}
+          onSelectionGesture={setSelectionGesture}
+          onSelectionPosition={updateSelectionPosition}
+          onReadingFocus={props.onReadingFocus}
+          echoMarks={echoMarks}
+          onEchoMark={openFan}
+          onReaderMotion={closeFan}
           assistantHistory={assistantHistory.anchors}
           onAssistantHistoryActivated={openAssistantHistory}
           sidenotes={props.notes.filter((note) => note.htmlSelector && (!note.attachmentId || note.attachmentId === html.id))}
@@ -747,6 +802,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           onFindStatus={setFindStatus}
           navigation={readerNavigation}
           onSelection={handleSelection}
+          onSelectionGesture={setSelectionGesture}
+          onSelectionPosition={updateSelectionPosition}
+          onReadingFocus={props.onReadingFocus}
+          echoMarks={echoMarks}
+          onEchoMark={openFan}
+          onReaderMotion={closeFan}
           assistantHistory={assistantHistory.anchors}
           onAssistantHistoryActivated={openAssistantHistory}
           heldSelection={assistantSelection}
@@ -780,6 +841,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
         onFindStatus={setFindStatus}
         navigation={readerNavigation}
         onSelection={handleSelection}
+        onSelectionGesture={setSelectionGesture}
+        onSelectionPosition={updateSelectionPosition}
+        onReadingFocus={readerMode === 'pdf' ? props.onReadingFocus : undefined}
+        echoMarks={echoMarks}
+        onEchoMark={openFan}
+        onReaderMotion={closeFan}
         assistantHistory={assistantHistory.anchors}
         onAssistantHistoryActivated={openAssistantHistory}
         heldSelection={assistantSelection}
@@ -797,6 +864,13 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
     )
   }
 
+  const selectionIsCurrent = props.selection && assistantSelection && selectionIdentity(props.selection) === selectionIdentity(assistantSelection)
+  const originalSelection = !selectionGesture && selectionIsCurrent && assistantSelection && !assistantHistoryIdentity && !assistantSelection.translated
+    && assistantSelection.attachmentId !== translated?.id && !regionEditing && tool.mode === 'browse' ? assistantSelection : undefined
+  const autoAction = originalSelection && settings.selectionAutoAction === 'translate' && quickTranslationEligible(originalSelection, settings.targetLanguage)
+    ? 'translate'
+    : originalSelection && settings.selectionAutoAction === 'gloss' && readerMode !== 'html' && Array.from(originalSelection.quote.trim()).length >= 2
+      ? 'gloss' : undefined
   const titleBarTitle = 'Freddie'
 
   return (
@@ -806,14 +880,14 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
         <div className="toolbar-trailing no-drag">
           {paper && (
             <div className="reader-controls">
-              <SegmentedPicker
+              {html && (pdf || translated) && <SegmentedPicker
                 label={t('Reader')}
                 title={t('Switch between HTML and PDF reading')}
                 placement="toolbar"
                 value={primaryMode}
                 onChange={setPrimaryMode}
                 options={[{ value: 'html', title: t('HTML') }, { value: 'pdf', title: t('PDF') }]}
-              />
+              />}
               <SegmentedPicker
                 label={readerMode === 'html' ? t('Display') : t('PDF Display')}
                 title={readerMode === 'html' ? t('HTML Display Mode') : t('PDF Display Mode')}
@@ -935,12 +1009,20 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
             onOrganize={() => void outline.execute('organize')}
             onCancel={outline.cancel}
           />}
+          {paper && fan && <EchoFan echoes={echoGroups.get(fan.id) ?? []} anchor={fan.rect}
+            context={{ paperId: paper.id }} onClose={closeFan} onOpened={props.onEchoesOpened}
+            onOpenCitation={(...args) => { closeFan(); props.onOpenCitation(...args) }} onQuote={props.onQuoteEcho} />}
           {paper && assistantSelection && assistantSelection.quote.trim() && (
             <SelectionAssistant
-              key={`${paper.id}-${assistantHistoryOpenToken}`}
+              key={JSON.stringify([paper.id, assistantHistoryOpenToken, selectionIdentity(assistantSelection)])}
               paperId={paper.id}
               selection={assistantSelection}
               conversationIdentity={assistantHistoryIdentity}
+              autoAction={autoAction}
+              language={settings.targetLanguage}
+              model={JSON.stringify([settings.assistantModelId, settings.htmlModelId, settings.pdfModelId, snapshot.models, snapshot.providers])}
+              anchor={selectionPosition?.attachmentId === assistantSelection.attachmentId ? selectionPosition?.rect : assistantSelection.rect}
+              container={contentRef}
               onConversationSaved={assistantHistory.refresh}
               onInteraction={() => {
                 clearTimeout(dismissTimer.current)
@@ -953,6 +1035,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
                 setAssistantSelection(null)
               }}
               onSourceActivated={activateSource}
+              onOpenCitation={props.onOpenCitation}
             />
           )}
         </div>

@@ -8,9 +8,10 @@ import { useAssistantHistory } from '../src/readers/useAssistantHistory'
 import { HtmlView } from '../src/readers/HtmlView'
 import { SelectionAssistant } from '../src/overlays/SelectionAssistant'
 import { elementPath } from '../src/readers/htmlAnchors'
+import { htmlReadingBlocks, showHtmlEchoMarks } from '../src/readers/htmlReadingFocus'
 
 vi.mock('../src/app/context', () => ({ useT: () => (key: string) => key }))
-vi.mock('../src/app/native', () => ({ errorText: (error: unknown) => String(error), popupMenu: vi.fn() }))
+vi.mock('../src/app/native', () => ({ errorText: (error: unknown) => String(error), popupMenu: vi.fn(), confirmDestructive: vi.fn(async () => true) }))
 
 class TestHighlight extends Set<Range> {
   constructor(...ranges: Range[]) { super(ranges) }
@@ -35,6 +36,7 @@ function assistantAPI() {
   return {
     conversation: vi.fn(async (_paper: string, _identity: string): Promise<AssistantConversation | null> => null),
     historyAnchors: vi.fn(async (_paper: string): Promise<AssistantHistoryAnchor[]> => []),
+    deleteConversation: vi.fn(async (_paper: string, _identity: string) => {}),
     saveConversation: vi.fn(async (_paper: string, _conversation: AssistantConversation) => {}),
     run: vi.fn(async (_request: unknown) => {}), stop: vi.fn(async () => {}),
     onEvent: vi.fn((callback: typeof listener) => { listener = callback; return () => {} })
@@ -55,6 +57,7 @@ beforeEach(() => {
     return document
   })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   highlights = new Map()
   vi.stubGlobal('CSS', { highlights })
   vi.stubGlobal('Highlight', TestHighlight)
@@ -71,7 +74,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   document.querySelectorAll('style[data-rp-reader]').forEach((style) => style.remove())
-  vi.unstubAllGlobals(); vi.restoreAllMocks()
+  vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks()
 })
 function mouse(target: Element, type: string, x = 20, y = 30) {
   target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, detail: 1 }))
@@ -391,4 +394,77 @@ describe('restoring and saving conversations', () => {
     await act(async () => listener({ requestId: request.requestId, type: 'done', text: 'Current explanation.' }))
     expect(container.textContent).toContain('Current explanation.')
   })
+})
+
+describe('automatic selection actions', () => {
+  it('starts a gloss only after the selection settles, then ignores a late result after clearing it', async () => {
+    vi.useFakeTimers()
+    const props = overlayProps()
+    await act(async () => root.render(createElement(SelectionAssistant, { ...props, autoAction: 'gloss' })))
+    await act(async () => { await vi.advanceTimersByTimeAsync(599) })
+    expect(api.run).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    const request = api.run.mock.lastCall?.[0] as { requestId: string }
+    expect(request).toMatchObject({ action: 'explain', selectionMode: 'gloss' })
+    await act(async () => root.render(createElement(SelectionAssistant, props)))
+    expect(api.stop).toHaveBeenCalledWith(request.requestId)
+    await act(async () => listener({ requestId: request.requestId, type: 'done', text: 'Late gloss' }))
+    expect(api.saveConversation).not.toHaveBeenCalled()
+  })
+
+  it('streams a translation next to the selection and reuses it without saving a conversation', async () => {
+    vi.useFakeTimers()
+    container.getBoundingClientRect = () => new DOMRect(0, 0, 700, 700)
+    const props = {
+      ...overlayProps(), autoAction: 'translate' as const, language: 'zh-CN', model: 'model',
+      anchor: { x: 50, y: 40, width: 100, height: 22 }, container: { current: container }
+    }
+    await act(async () => root.render(createElement(SelectionAssistant, props)))
+    await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+    const request = api.run.mock.lastCall?.[0] as { requestId: string }
+    expect(request).toMatchObject({ action: 'translate', selectionMode: 'bubble' })
+    await act(async () => listener({ requestId: request.requestId, type: 'partial', text: '一' }))
+    expect(container.querySelector('.quick-translation')?.textContent).toBe('一')
+    await act(async () => listener({ requestId: request.requestId, type: 'done', text: '一段译文' }))
+    await act(async () => root.render(createElement(SelectionAssistant, { ...props, key: 'same-selection-again' })))
+    expect(container.querySelector('.quick-translation')?.textContent).toBe('一段译文')
+    expect(api.run).toHaveBeenCalledTimes(1)
+    expect(api.saveConversation).not.toHaveBeenCalled()
+  })
+
+  it('deletes a restored conversation only after confirmation and refreshes its reader marks', async () => {
+    api.conversation.mockResolvedValue(snapshot('stored'))
+    const props = { ...overlayProps(), conversationIdentity: 'stored', onConversationSaved: vi.fn() }
+    await act(async () => root.render(createElement(SelectionAssistant, props)))
+    await act(async () => (container.querySelector('[aria-label="Delete Conversation"]') as HTMLButtonElement).click())
+    expect(api.deleteConversation).toHaveBeenCalledExactlyOnceWith('paper', 'stored')
+    expect(props.onConversationSaved).toHaveBeenCalledOnce()
+    expect(props.onDismiss).toHaveBeenCalledOnce()
+  })
+})
+
+it('places HTML echo marks outside the document body and omits hidden and translated reading blocks', async () => {
+  const { doc } = await renderHtml(`
+    <p id="source">Read <span>this passage</span>.<math><mi>x</mi></math></p>
+    <div class="rp-translation-block"><p>译文</p></div>
+    <section data-rp-hidden="true"><p>Hidden content.</p></section>
+    <p id="offscreen">Off screen.</p>
+  `)
+  const source = doc.querySelector('#source')!
+  source.getBoundingClientRect = () => new DOMRect(50, 30, 100, 20)
+  doc.querySelector('.rp-translation-block p')!.getBoundingClientRect = () => new DOMRect(50, 60, 100, 20)
+  doc.querySelector('section p')!.getBoundingClientRect = () => new DOMRect(50, 90, 100, 20)
+  doc.querySelector('#offscreen')!.getBoundingClientRect = () => new DOMRect(50, 20_000, 100, 20)
+  const id = elementPath(source)!
+  expect(htmlReadingBlocks(doc)).toEqual([{ id, text: 'Read this passage.' }])
+  const open = vi.fn()
+  const remove = showHtmlEchoMarks(container.querySelector('iframe')!, new Map([[id, { id, label: 'Related passage', seen: true }]]), open)
+  expect(doc.body.querySelector('.rp-echo-mark')).toBeNull()
+  const mark = doc.querySelector<HTMLButtonElement>('.rp-echo-mark')!
+  expect(mark.dataset.seen).toBe('true')
+  mark.click()
+  expect(open.mock.lastCall?.[0]).toBe(id)
+  expect(elementPath(source)).toBe(id)
+  remove()
+  expect(doc.querySelector('.rp-echo-mark')).toBeNull()
 })

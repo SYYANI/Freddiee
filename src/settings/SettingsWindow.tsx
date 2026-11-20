@@ -314,6 +314,8 @@ function ReaderTab(): JSX.Element {
           <MenuPicker label={t('Reading Assistant Model')} value={settings.assistantModelId ?? ''} onChange={(value) => save({ assistantModelId: value || undefined })} options={[{ value: '', title: t('Use HTML Model') }, ...choices]} />
         </FormRow>
         <FormRow label={t('Allow external search for the reading assistant')} help={t("Uses the selected model's server-side web search (Responses API or Anthropic Messages API).")}>
+          <Switch label={t('Translate on Selection')} checked={settings.selectionAutoAction === 'translate'} onChange={(value) => save({ selectionAutoAction: value ? 'translate' : 'off' })} />
+          <Switch label={t('Translate and Explain on Selection')} checked={settings.selectionAutoAction === 'gloss'} onChange={(value) => save({ selectionAutoAction: value ? 'gloss' : 'off' })} />
           <Switch label={t('Allow external search for the reading assistant')} checked={settings.assistantWebSearch} onChange={(value) => save({ assistantWebSearch: value })} />
         </FormRow>
       </FormSection>

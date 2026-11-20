@@ -1,3 +1,4 @@
+import type { ReaderEchoProps } from './readingFocus'
 import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { AssistantHistoryAnchor, NoteSelectionContext } from '../../shared/types'
 import { PdfView, type AnnotationState, type AnnotationTool, type PdfViewHandle } from './PdfView'
@@ -24,6 +25,8 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
   onFindStatus?: (status: FindStatus) => void
   navigation?: { id: string; pageIndex?: number; quote?: string; attachmentId?: string; outlineFraction?: number } | null
   onSelection?: (selection: NoteSelectionContext | null) => void
+  onSelectionGesture?: (held: boolean) => void
+  onSelectionPosition?: (attachmentId: string, rect: NoteSelectionContext['rect']) => void
   assistantHistory?: AssistantHistoryAnchor[]
   onAssistantHistoryActivated?: (anchor: AssistantHistoryAnchor, selection: NoteSelectionContext) => void
   heldSelection?: NoteSelectionContext | null
@@ -34,12 +37,13 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
   handToolEnabled?: boolean
   /** Briefly outlines the pane that the shared zoom controls will affect. */
   highlightActivePane?: boolean
-}>(function DualPdfView(props, ref) {
+} & ReaderEchoProps>(function DualPdfView(props, ref) {
   const originalRef = useRef<PdfViewHandle>(null)
   const translatedRef = useRef<PdfViewHandle>(null)
   const leader = useRef<DualSide | null>(null)
   const following = useRef(false)
   const lastActive = useRef<DualSide>('original')
+  const selectionOwner = useRef<DualSide | null>(null)
   const [activeSide, setActiveSide] = useState<DualSide>('original')
   const [split, setSplit] = useState(0.5)
   const [scalingRestoreToken, setScalingRestoreToken] = useState(0)
@@ -65,9 +69,24 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
   // Each shadow tree reports selection changes independently. An inactive pane clearing its
   // selection must not dismiss the active selection or overwrite that pane's undo state.
   const reportSelection = useCallback((side: DualSide, selection: NoteSelectionContext | null) => {
-    if (selection) { lastActive.current = side; setActiveSide(side) }
-    if (lastActive.current === side) props.onSelection?.(selection)
+    if (selection) {
+      lastActive.current = side
+      selectionOwner.current = side
+      setActiveSide(side)
+    }
+    if (selectionOwner.current === side) {
+      if (!selection) selectionOwner.current = null
+      props.onSelection?.(selection)
+    }
   }, [props.onSelection])
+  const selectPane = (side: DualSide): void => {
+    lastActive.current = side
+    setActiveSide(side)
+    if (selectionOwner.current && selectionOwner.current !== side) {
+      selectionOwner.current = null
+      props.onSelection?.(null)
+    }
+  }
   const reportAnnotationState = useCallback((side: DualSide, state: AnnotationState) => {
     if (lastActive.current === side) props.onAnnotationState?.(state)
   }, [props.onAnnotationState])
@@ -121,7 +140,7 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
 
   return (
     <div ref={container} className="dual-pdf" style={{ gridTemplateColumns: `${fraction}fr 1px ${1 - fraction}fr` }}>
-      <div className={`dual-pane ${props.highlightActivePane && activeSide === 'original' ? 'zoom-preview' : ''}`} onPointerDown={() => { lastActive.current = 'original'; setActiveSide('original') }}>
+      <div className={`dual-pane ${props.highlightActivePane && activeSide === 'original' ? 'zoom-preview' : ''}`} onPointerDown={() => selectPane('original')}>
         <PdfView
           ref={originalRef}
           paperId={props.paperId}
@@ -136,8 +155,17 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
           onFindStatus={props.findTarget === 'original' ? props.onFindStatus : undefined}
           navigation={navigationFor('original')}
           onSelection={originalSelection}
+          onSelectionGesture={props.onSelectionGesture}
+          onSelectionPosition={props.onSelectionPosition}
+          onReadingFocus={props.onReadingFocus}
+          echoMarks={props.echoMarks}
+          onEchoMark={props.onEchoMark}
+          onReaderMotion={props.onReaderMotion}
           assistantHistory={props.assistantHistory}
-          onAssistantHistoryActivated={props.onAssistantHistoryActivated}
+          onAssistantHistoryActivated={(anchor, selection) => {
+            selectionOwner.current = 'original'
+            props.onAssistantHistoryActivated?.(anchor, selection)
+          }}
           heldSelection={props.heldSelection}
           tool={props.tool}
           onAnnotationState={originalAnnotationState}
@@ -152,7 +180,7 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
         />
       </div>
       <div className="dual-divider" onPointerDown={beginResize} role="separator" aria-orientation="vertical" />
-      <div className={`dual-pane ${props.highlightActivePane && activeSide === 'translated' ? 'zoom-preview' : ''}`} onPointerDown={() => { lastActive.current = 'translated'; setActiveSide('translated') }}>
+      <div className={`dual-pane ${props.highlightActivePane && activeSide === 'translated' ? 'zoom-preview' : ''}`} onPointerDown={() => selectPane('translated')}>
         <PdfView
           ref={translatedRef}
           paperId={props.paperId}
@@ -167,8 +195,13 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
           onFindStatus={props.findTarget === 'translated' ? props.onFindStatus : undefined}
           navigation={navigationFor('translated')}
           onSelection={translatedSelection}
+          onSelectionGesture={props.onSelectionGesture}
+          onReaderMotion={props.onReaderMotion}
           assistantHistory={props.assistantHistory}
-          onAssistantHistoryActivated={props.onAssistantHistoryActivated}
+          onAssistantHistoryActivated={(anchor, selection) => {
+            selectionOwner.current = 'translated'
+            props.onAssistantHistoryActivated?.(anchor, selection)
+          }}
           heldSelection={props.heldSelection}
           tool={props.tool}
           onAnnotationState={translatedAnnotationState}

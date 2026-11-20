@@ -42,7 +42,7 @@ async function render(overrides: Partial<ComponentProps<typeof Inspector>> = {})
   const props: ComponentProps<typeof Inspector> = {
     collapsed: false, paper: papers[0], itemTypes: resolveItemTypes(papers, snapshot.attachments, []), notes: [], mode: 'paper',
     selection: null, focusedNoteId: null, onMode: vi.fn(), onFocusHandled: vi.fn(), onCreateNote: vi.fn(), onOpenNoteAnchor: vi.fn(),
-    onOpenWriting: vi.fn(), onCreateWritingAbout: vi.fn(), onOpenCitation: vi.fn(), ...overrides
+    learning: null, hasNewEchoes: false, onOpenWriting: vi.fn(), onCreateWritingAbout: vi.fn(), onOpenCitation: vi.fn(), ...overrides
   }
   await act(async () => root.render(createElement(Inspector, props)))
 }

@@ -59,18 +59,25 @@ export class WritingStore {
     } catch {
       return undefined
     }
+    let createdAt = markdownStat.birthtime.toISOString()
+    let modifiedAt = markdownStat.mtime.toISOString()
     try {
       const metadataPath = join(this.directory(id), metadataFilename)
       const metadataStat = await stat(metadataPath)
       if (markdownStat.mtimeMs - metadataStat.mtimeMs <= stalenessToleranceMs) {
-        const cached = JSON.parse(await readFile(metadataPath, 'utf8')) as WritingMetadata
-        if (cached.id === id && Array.isArray(cached.citations)) return cached
+        const cached = JSON.parse(await readFile(metadataPath, 'utf8')) as WritingMetadata & { citationCacheVersion?: number }
+        if (cached.id === id) {
+          if (cached.citationCacheVersion === 1 && Array.isArray(cached.citations)) return cached
+          // Cache upgrades must keep the original synchronized creation and modification dates.
+          if (typeof cached.createdAt === 'string' && Number.isFinite(Date.parse(cached.createdAt))) createdAt = cached.createdAt
+          if (typeof cached.modifiedAt === 'string' && Number.isFinite(Date.parse(cached.modifiedAt))) modifiedAt = cached.modifiedAt
+        }
       }
     } catch {
       // Rebuild below.
     }
     const markdown = await readFile(markdownPath, 'utf8')
-    const metadata = makeMetadata(id, markdown, markdownStat.birthtime.toISOString(), markdownStat.mtime.toISOString())
+    const metadata = makeMetadata(id, markdown, createdAt, modifiedAt)
     await atomicWriteFile(join(this.directory(id), metadataFilename), `${JSON.stringify(metadata, null, 2)}\n`)
     return metadata
   }
@@ -124,8 +131,9 @@ export class WritingStore {
   }
 }
 
-export function makeMetadata(id: string, markdown: string, createdAt: string, modifiedAt: string): WritingMetadata {
+export function makeMetadata(id: string, markdown: string, createdAt: string, modifiedAt: string): WritingMetadata & { citationCacheVersion: 1 } {
   return {
+    citationCacheVersion: 1,
     id,
     title: deriveWritingTitle(markdown),
     createdAt,

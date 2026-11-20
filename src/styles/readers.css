@@ -373,3 +373,21 @@ html[data-effects="reduced"] .document-outline { background: var(--glass-bg); }
 .outline-empty { padding: 14px; line-height: 1.5; }
 .outline-error { padding: 10px; margin: 0; color: var(--red); font-size: 11px; overflow-wrap: anywhere; }
 .outline-cancel { flex: none; margin: 8px; }
+
+.reader-echo-mark {
+  position: absolute;
+  z-index: 11;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #0a84ff 0 3px, transparent 3.5px 5.5px, #0a84ff66 6px 7px, transparent 7.5px);
+  opacity: .72;
+  cursor: pointer;
+  user-select: none;
+}
+
+.reader-echo-mark[data-seen="true"] { opacity: .3; }
+.reader-echo-mark:hover, .reader-echo-mark:focus-visible { opacity: 1; }
+@media print { .reader-echo-mark { display: none; } }

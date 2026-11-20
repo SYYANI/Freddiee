@@ -1,3 +1,5 @@
+import type { LearningQuery } from '../../shared/learning'
+import { annotationEvents, conversationEvents, LearningService, noteEvent, writingEvents } from './learning'
 import electron from 'electron'
 import type { BrowserWindowConstructorOptions, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron'
 import { access, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -85,6 +87,7 @@ let authorExtraction: AuthorExtractionService
 let summaries: PaperSummaryService
 let translations: TranslationService
 let assistant: AssistantService
+let learning: LearningService
 let annotations: AnnotationStore
 let sync: SyncController
 /** Writings with unsaved edits in an editor; sync leaves them alone until they are saved. */
@@ -138,6 +141,8 @@ app.whenReady().then(async () => {
     if (event.type === 'finished' || event.type === 'failed' || event.type === 'cancelled') void refreshTranslatedIds()
   }, () => translator, () => app.getAppPath())
   assistant = new AssistantService(store, secrets, (event) => windows.main?.webContents.send('assistant:event', event), () => translator)
+  learning = new LearningService(store, annotations, assistant, writings, () => broadcast('learning:changed'))
+  recordLearning(learning.initialize())
   void refreshTranslatedIds()
   sync = new SyncController({
     root,
@@ -151,6 +156,7 @@ app.whenReady().then(async () => {
     editingNotes: () => syncActivity.editingNoteIds(),
     onStatus: (status) => broadcast('sync:status', status),
     onApplied: (paperIds, writingIds) => {
+      recordLearning(learning.refresh(paperIds, writingIds))
       broadcast('sync:applied', { paperIds, writingIds })
       broadcast('library:changed')
       void refreshTranslatedIds()
@@ -376,6 +382,10 @@ function ownedWindows(): Window[] {
   return Object.values(windows).filter((window): window is Window => Boolean(window && !window.isDestroyed()))
 }
 
+function recordLearning(work: Promise<void>): void {
+  void work.catch((error: unknown) => console.error('Unable to update learning records', error))
+}
+
 function broadcast(channel: string, payload?: unknown): void {
   for (const window of ownedWindows()) window.webContents.send(channel, payload)
 }
@@ -564,6 +574,7 @@ function registerIpc(): void {
     translations.cancel(requireUUID(id))
     outlines.cancelPaper(id)
     await summaries.cancelPaper(id)
+    await learning.refresh([id], []).catch((error: unknown) => console.error('Unable to update learning records', error))
     await store.deletePaper(id)
   })
   handle('library:set-item-type', (_event, paperId: string, itemType: string | null) => {
@@ -629,13 +640,23 @@ function registerIpc(): void {
   handle('folders:set-collapsed', (_event, ids: string[]) => store.saveSettings({ collapsedFolderIds: (Array.isArray(ids) ? ids : []).filter(isUUID) }))
 
   // Notes
-  handle('notes:create', (_event, paperId: string, selection?: NoteSelectionContext, body?: string) => store.createNote(requireUUID(paperId), selection ? {
-    attachmentId: isUUID(selection.attachmentId) ? selection.attachmentId : undefined,
-    quote: String(selection.quote ?? ''),
-    pageIndex: Number.isInteger(selection.pageIndex) ? selection.pageIndex : undefined,
-    htmlSelector: typeof selection.htmlSelector === 'string' ? selection.htmlSelector : undefined
-  } : undefined, typeof body === 'string' ? body : ''))
-  handle('notes:update', (_event, id: string, body: string) => store.updateNote(requireUUID(id), String(body)))
+  handle('notes:create', async (_event, paperId: string, selection?: NoteSelectionContext, body?: string) => {
+    const note = await store.createNote(requireUUID(paperId), selection ? {
+      attachmentId: isUUID(selection.attachmentId) ? selection.attachmentId : undefined,
+      quote: String(selection.quote ?? ''),
+      pageIndex: Number.isInteger(selection.pageIndex) ? selection.pageIndex : undefined,
+      htmlSelector: typeof selection.htmlSelector === 'string' ? selection.htmlSelector : undefined
+    } : undefined, typeof body === 'string' ? body : '')
+    recordLearning(learning.record([noteEvent(note)].flatMap((event) => event ?? [])))
+    return note
+  })
+  handle('notes:update', async (_event, id: string, body: string) => {
+    const update = store.updateNote(requireUUID(id), String(body))
+    const note = store.database.notes.find((item) => item.id === id)
+    const event = note && noteEvent(note)
+    await update
+    if (event) recordLearning(learning.record([event]))
+  })
   handle('notes:remove', (_event, id: string) => store.removeNote(requireUUID(id)))
 
   // Settings
@@ -773,18 +794,52 @@ function registerIpc(): void {
     if (path) shell.showItemInFolder(path)
   })
 
+  // Learning events and matching stay in the main process.
+  handle('learning:echoes', (_event, query: LearningQuery) => {
+    if ('paperId' in query) {
+      const paperId = requireUUID(query.paperId), attachmentId = requireUUID(query.attachmentId)
+      store.attachment(paperId, attachmentId)
+      const blocks = Array.isArray(query.blocks) ? query.blocks.slice(0, 80).flatMap((block) =>
+        typeof block?.id === 'string' && typeof block.text === 'string' ? [{ id: block.id.slice(0, 1_000), text: block.text.slice(0, 4_000) }] : []) : []
+      let remaining = 4_000
+      const bounded = blocks.flatMap((block) => {
+        const text = block.text.slice(0, remaining)
+        remaining -= text.length
+        return text ? [{ id: block.id, text }] : []
+      })
+      const pageIndices = Array.isArray(query.pageIndices) ? query.pageIndices.slice(0, 20).filter((page) => Number.isSafeInteger(page) && page >= 0) : []
+      return learning.echoes({ paperId, attachmentId, pageIndices, blocks: bounded })
+    }
+    const citations = Array.isArray(query.citations) ? query.citations.slice(0, 500).filter((text) => typeof text === 'string').map((text) => text.slice(0, 4_000)) : []
+    return learning.echoes({ writingId: requireUUID(query.writingId), paragraph: String(query.paragraph).slice(0, 4_000), citations })
+  })
+  handle('learning:recall', (_event, quote: string) => learning.recall(String(quote).slice(0, 241)))
+  handle('learning:rename', (_event, name: string, target: string) => learning.rename(String(name).trim().slice(0, 200), String(target).trim().slice(0, 200)))
+  handle('learning:dismiss', (_event, context: { paperId: string } | { writingId: string }, paperId: string, id: string) => {
+    const key = 'paperId' in context ? `paper/${requireUUID(context.paperId).toUpperCase()}` : `writing/${requireUUID(context.writingId).toUpperCase()}`
+    return learning.dismiss(key, requireUUID(paperId), String(id).slice(0, 500))
+  })
+  handle('learning:forget', (_event, paperId: string, id: string) => learning.forget(requireUUID(paperId), String(id).slice(0, 500)))
+
   // Assistant
   handle('assistant:run', (_event, request: AssistantRequest) => {
-    void assistant.run({ ...request, paperId: requireUUID(request.paperId), requestId: String(request.requestId) })
+    void assistant.run({ ...request, paperId: requireUUID(request.paperId), requestId: requireUUID(request.requestId), selectionMode: request.action === 'translate' && request.selectionMode === 'bubble' ? 'bubble' : request.action === 'explain' && request.selectionMode === 'gloss' ? 'gloss' : undefined })
   })
   handle('assistant:stop', (_event, requestId: string) => assistant.stop(String(requestId)))
   handle('assistant:conversation', (_event, paperId: string, identity: string) => assistant.conversation(requireUUID(paperId), String(identity)))
-  handle('assistant:save-conversation', (_event, paperId: string, conversation: AssistantConversation) => assistant.saveConversation(requireUUID(paperId), conversation))
+  handle('assistant:save-conversation', async (_event, paperId: string, conversation: AssistantConversation) => {
+    const saved = await assistant.saveConversation(requireUUID(paperId), conversation)
+    if (saved) recordLearning(learning.record(conversationEvents(paperId, saved)))
+  })
+  handle('assistant:delete-conversation', (_event, paperId: string, identity: string) => assistant.deleteConversation(requireUUID(paperId), String(identity)))
   handle('assistant:history', (_event, paperId: string) => assistant.historyAnchors(requireUUID(paperId)))
 
   // Annotations
   handle('annotations:list', (_event, paperId: string, attachmentId: string) => annotations.list(requireUUID(paperId), requireUUID(attachmentId)))
-  handle('annotations:save', (_event, paperId: string, attachmentId: string, list: PdfAnnotationRecord[]) => annotations.save(requireUUID(paperId), requireUUID(attachmentId), Array.isArray(list) ? list : []))
+  handle('annotations:save', async (_event, paperId: string, attachmentId: string, list: PdfAnnotationRecord[]) => {
+    const saved = await annotations.save(requireUUID(paperId), requireUUID(attachmentId), Array.isArray(list) ? list : [])
+    recordLearning(learning.record(annotationEvents(paperId, attachmentId, saved)))
+  })
   handle('annotations:export', async (event, paperId: string, attachmentId: string) => {
     const attachment = store.attachment(requireUUID(paperId), requireUUID(attachmentId))
     const base = attachment.filename.split('/').pop()!.replace(/\.pdf$/i, '')
@@ -800,6 +855,7 @@ function registerIpc(): void {
   // Writings
   handle('writings:create', async (_event, markdown?: string, open?: boolean) => {
     const metadata = await writings.create(typeof markdown === 'string' ? markdown : '')
+    recordLearning(learning.record(writingEvents(metadata)))
     await store.saveSettings({ currentWritingId: metadata.id })
     if (open) {
       openWritingWindow()
@@ -812,7 +868,8 @@ function registerIpc(): void {
   handle('writings:save', async (_event, id: string, markdown: string) => {
     const existing = (await writings.loadAll()).find((writing) => writing.id === requireUUID(id))
     if (!existing) return
-    await writings.save(id, String(markdown), existing.createdAt)
+    const metadata = await writings.save(id, String(markdown), existing.createdAt)
+    recordLearning(learning.record(writingEvents(metadata)))
     broadcast('library:changed')
   })
   handle('writings:remove', async (_event, id: string) => {
@@ -1015,8 +1072,9 @@ function sanitizeSettings(patch: Partial<AppSettings>): Partial<AppSettings> {
   assign('latexTranslationEnabled', isBoolean)
   for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'lastOpenedPaperId', 'currentWritingId'] as const) assign(key, optionalUUID)
   assign('assistantWebSearch', isBoolean)
+  assign('selectionAutoAction', (value) => value === 'off' || value === 'translate' || value === 'gloss')
   assign('inspectorCollapsed', isBoolean)
-  assign('inspectorMode', (value) => value === 'paper' || value === 'writing')
+  assign('inspectorMode', (value) => value === 'paper' || value === 'learning' || value === 'writing')
   assign('digestTemplate', isString)
   assign('digestExportDirectory', (value) => value === undefined || value === null)
   assign('latexToolchainDirectory', (value) => value === undefined || value === null)
@@ -1169,6 +1227,7 @@ async function runNativeImport(confirm: boolean): Promise<void> {
       emitNativeImportEvent({ type: 'progress', progress })
       if (owner && !owner.isDestroyed()) owner.setProgressBar(progress.fraction)
     }))
+    recordLearning(learning.syncSources())
     await refreshTranslatedIds()
     const progress = nativeImportProgress({ stage: 'finalizing', fraction: 1 })
     emitNativeImportEvent({ type: 'finished', progress, result })

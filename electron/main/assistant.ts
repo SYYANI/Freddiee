@@ -1,3 +1,4 @@
+import { pdfPageText } from '../../shared/pdfText'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -29,6 +30,7 @@ export function selectionIdentity(selection: NoteSelectionContext): string {
 export class AssistantService {
   private readonly running = new Map<string, AbortController>()
   private readonly textCache = new Map<string, { key: string; chunks: Chunk[] }>()
+  private readonly conversationWrites = new Map<string, Promise<void>>()
 
   constructor(
     private readonly store: FreddieStore,
@@ -51,12 +53,13 @@ export class AssistantService {
       const route = await resolveRoute('assistant', this.store, this.secrets, t)
       const paper = this.store.paper(request.paperId)
       const settings = this.store.database.settings
+      const nearby = Boolean(request.selectionMode)
       this.emit({ requestId: request.requestId, type: 'progress', text: t('Collecting paper context...') })
-      const sources = request.action === 'translate' ? [] : await this.retrieveSources(request)
-      const webSearch = settings.assistantWebSearch && route.apiStyle !== 'chat-completions' && request.action !== 'translate'
+      const sources = nearby || request.action === 'translate' ? [] : await this.retrieveSources(request)
+      const webSearch = !nearby && settings.assistantWebSearch && route.apiStyle !== 'chat-completions' && request.action !== 'translate'
       if (webSearch) this.emit({ requestId: request.requestId, type: 'progress', text: t('Searching the web...') })
-      const notes = this.store.notes(paper.id).filter((note) => note.body.trim()).map((note) => `- ${note.quote ? `“${note.quote.slice(0, 200)}” — ` : ''}${note.body.trim()}`).join('\n')
-      const metadata = [
+      const notes = nearby ? '' : this.store.notes(paper.id).filter((note) => note.body.trim()).map((note) => `- ${note.quote ? `“${note.quote.slice(0, 200)}” — ` : ''}${note.body.trim()}`).join('\n')
+      const metadata = nearby ? '' : [
         `Authors: ${displayAuthors(paper, t)}`,
         paper.arxivId ? `arXiv: ${paper.arxivId}` : '',
         paper.doi ? `DOI: ${paper.doi}` : '',
@@ -72,6 +75,7 @@ export class AssistantService {
         requestFor(route, messages, { defaultTemperature: 0.2, webSearch, signal: controller.signal }),
         (text) => this.emit({ requestId: request.requestId, type: 'partial', text })
       )
+      controller.signal.throwIfAborted()
       if (!response.text) throw new Error(t('The model returned an empty response.'))
       const webSources: AssistantSource[] = response.sources.slice(0, 6).map((source, index) => ({
         id: `live-web-search-result-${index}`,
@@ -138,7 +142,7 @@ export class AssistantService {
         const document = await loadingTask.promise
         for (let page = 1; page <= Math.min(document.numPages, 120); page += 1) {
           const content = await (await document.getPage(page)).getTextContent()
-          const text = content.items.map((item) => ('str' in item ? item.str : '')).join(' ').replace(/\s+/g, ' ').trim()
+          const text = pdfPageText(content).replace(/\s+/g, ' ').trim()
           for (let offset = 0; offset < text.length; offset += 1200) chunks.push({ text: text.slice(offset, offset + 1400), kind: 'paperPDF', pageIndex: page - 1, attachmentId: pdf.id })
         }
         await loadingTask.destroy()
@@ -156,9 +160,12 @@ export class AssistantService {
     return join(this.store.paperDirectory(paperId), 'assistant', 'conversations.json')
   }
 
-  private async readConversations(paperId: string): Promise<AssistantConversation[]> {
+  async readConversations(paperId: string): Promise<AssistantConversation[]> {
     try {
-      return (JSON.parse(await readFile(this.conversationsPath(paperId), 'utf8')) as { conversations?: AssistantConversation[] }).conversations ?? []
+      const { conversations } = JSON.parse(await readFile(this.conversationsPath(paperId), 'utf8')) as { conversations?: AssistantConversation[] }
+      return Array.isArray(conversations) ? conversations.filter((item) =>
+        typeof item?.selectionIdentity === 'string' && typeof item?.selection?.quote === 'string' &&
+        Array.isArray(item.turns) && typeof item.modifiedAt === 'string') : []
     } catch {
       return []
     }
@@ -168,10 +175,29 @@ export class AssistantService {
     return (await this.readConversations(paperId)).find((item) => item.selectionIdentity === identity) ?? null
   }
 
-  async saveConversation(paperId: string, conversation: AssistantConversation): Promise<void> {
-    const conversations = (await this.readConversations(paperId)).filter((item) => item.selectionIdentity !== conversation.selectionIdentity)
-    if (conversation.turns.length) conversations.push({ ...conversation, modifiedAt: new Date().toISOString() })
-    await atomicWriteFile(this.conversationsPath(paperId), `${JSON.stringify({ version: 1, conversations: conversations.slice(-200) }, null, 2)}\n`)
+  async saveConversation(paperId: string, conversation: AssistantConversation): Promise<AssistantConversation | undefined> {
+    const saved = conversation.turns.length ? { ...conversation, modifiedAt: new Date().toISOString() } : undefined
+    await this.updateConversations(paperId, (conversations) => {
+      const updated = conversations.filter((item) => item.selectionIdentity !== conversation.selectionIdentity)
+      if (saved) updated.push(saved)
+      return updated.slice(-200)
+    })
+    return saved
+  }
+
+  deleteConversation(paperId: string, identity: string): Promise<void> {
+    return this.updateConversations(paperId, (conversations) => conversations.filter((item) => item.selectionIdentity !== identity))
+  }
+
+  private async updateConversations(paperId: string, update: (conversations: AssistantConversation[]) => AssistantConversation[]): Promise<void> {
+    const operation = (this.conversationWrites.get(paperId) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      this.store.paper(paperId)
+      const conversations = update(await this.readConversations(paperId))
+      await atomicWriteFile(this.conversationsPath(paperId), `${JSON.stringify({ version: 1, conversations }, null, 2)}\n`)
+    })
+    this.conversationWrites.set(paperId, operation)
+    try { await operation }
+    finally { if (this.conversationWrites.get(paperId) === operation) this.conversationWrites.delete(paperId) }
   }
 
   async historyAnchors(paperId: string): Promise<Array<Pick<AssistantConversation, 'selectionIdentity' | 'selection'>>> {
@@ -200,7 +226,9 @@ function score(text: string, terms: Set<string>): number {
 }
 
 export function assistantMessages(request: AssistantRequest, paperTitle: string, targetLanguage: string, paperMetadata: string, userNotes: string, sources: AssistantSource[], webSearch: boolean): ChatMessage[] {
-  const task = request.action === 'translate'
+  const task = request.selectionMode === 'gloss'
+    ? `Answer in ${targetLanguage} with two short parts. Begin with a bold localized heading meaning “Translation” and translate SELECTED_TEXT faithfully, preserving terminology, symbols, numbers, and citations. Omit that part if the text is already in ${targetLanguage}. Then use a bold localized heading meaning “In plain words” and explain the passage to a newcomer in at most four short sentences. Define essential jargon and use LOCAL_CONTEXT only to disambiguate the passage. Add no source labels or unsupported claims.`
+    : request.action === 'translate'
     ? `Translate only SELECTED_TEXT into ${targetLanguage}. Preserve its meaning, uncertainty, terminology, symbols, numbers, citations, and Markdown emphasis. Use LOCAL_CONTEXT only to disambiguate meaning. Do not explain or summarize.`
     : request.action === 'explain'
       ? `Explain SELECTED_TEXT clearly in ${targetLanguage}, using LOCAL_CONTEXT and RETRIEVED_SOURCES when helpful. Define unfamiliar terminology, state what the passage means in this paper, and briefly supply essential background. Do not invent claims that are unsupported by the supplied material.`

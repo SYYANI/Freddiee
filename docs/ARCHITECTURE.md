@@ -7,7 +7,7 @@ React renderer (sandboxed, one per window: main, Settings, Writing, About)
   │ named, typed operations through the preload bridge
   ▼
 Electron main process
-  ├─ FreddieStore        library.json (schema 6), monotonic migrations, atomic writes
+  ├─ FreddieStore        library.json (schema 9), monotonic migrations, atomic writes
   ├─ SecretStore         per-provider API keys encrypted with safeStorage
   ├─ PaperImporter       arXiv / web page / local PDF ingestion with staged progress
   ├─ localizer           Readability extraction, sanitizing, resource localization
@@ -22,6 +22,7 @@ Electron main process
   ├─ PdfRasterService    registered PDF page images, bounded memory-only bitmap cache
   │    └─ Raster workers (2) MuPDF (WebAssembly); document bytes and display settings only, no credentials
   ├─ AnnotationStore     PDF annotations in native Freddie's sidecar format, annotated-PDF export
+  ├─ LearningService     local event logs, echo matching and concept recall
   ├─ WritingStore        Markdown writings in Writings/{id}
   ├─ clipperServer       browser-extension API on 127.0.0.1:23240 (ping, folders, save)
   ├─ nativeLibrary       read-only import from native Freddie (macOS)
@@ -56,7 +57,7 @@ The windows match native Freddie's scenes. Each is the same renderer bundle open
 
 ## Persistence
 
-`library.json` is intentionally portable and inspectable. Writes are serialized through one queue and replace the file through a flushed temporary file and a rename. `schemaVersion` is monotonic; `migrateDatabase` brings schemas 1–2 (file names on papers, one provider in settings, writings inside the database) through the later reader-control migrations, schema 6 (bundled BabelDOC page range, rendering mode, QPS and thinking mode), and schema 7 (the opt-in arXiv LaTeX translation route), and refuses a newer schema. Large documents, translation caches, annotations, and assistant conversations live beside each paper so the metadata file stays small. Imports run in `store.batch` and write once.
+`library.json` is intentionally portable and inspectable. Writes are serialized through one queue and replace the file through a flushed temporary file and a rename. `schemaVersion` is monotonic; `migrateDatabase` brings schemas 1–2 (file names on papers, one provider in settings, writings inside the database) through the later reader-control migrations, schema 6 (bundled BabelDOC page range, rendering mode, QPS and thinking mode), schema 7 (the opt-in arXiv LaTeX translation route), schema 8 (optional figure text translation), and schema 9 (automatic selection actions). It refuses a newer schema. Large documents, translation caches, annotations, and assistant conversations live beside each paper so the metadata file stays small. Imports run in `store.batch` and write once.
 
 ## Library sync
 
@@ -79,3 +80,11 @@ PDF outlines are loaded lazily through named, UUID-validated preload operations.
 AI organization requires the reader's explicit send action, uses the PDF model route, and may only select existing candidate IDs and levels 1–6. Main preserves candidate order, titles and destinations, rejects stale-document results, and supports cancellation. Requests are serialized per paper; paper deletion cancels pending work and late results cannot recreate deleted papers.
 
 HTML contents are read from the sandboxed frame by the host renderer, using the same stable `rp-path` anchors as notes. Translation blocks and hidden regions do not become extra headings; translated-only navigation targets the visible translation. Both readers report their current section, including multiple headings on one PDF page and scrolls led by the translated pane. Partial translation destinations keep original page coordinates and open the original when needed.
+
+## Selection actions and Echoes
+
+The format switcher appears when the paper has both an HTML attachment and a readable PDF format. Readers report a completed selection and its screen position separately, so scrolling can move a translation bubble without starting a model request. The mutually exclusive selection settings default to off. Quick translation is available for source PDF and HTML, waits 250 ms, streams next to the selection, and caches up to 64 results in renderer memory. Quick gloss is available for source PDFs, waits 600 ms, and saves through the regular assistant conversation path. Both use nearby context and the configured assistant route. Deleting a conversation atomically updates its archive and refreshes the reader marks.
+
+The PDF reader uses PDF.js's inferred spaces for positioning-based word breaks, fills word-sized gaps between compatible text runs, and shares the resulting page text with paper identification, summaries, assistant retrieval and find. Search preserves text-layer offsets through normalized spaces, ligatures and line-break hyphenation. Selection, copy and native annotation quotes use the selected line geometry, including the SVG text layer.
+
+Echoes match settled source paragraphs in the reader or the paragraph at the writing caret against earlier highlights, notes, conversation turns and citations. Main stores compatible learning events in local per-paper `Learning/events/*.jsonl` files. Deletion adds a tombstone while retaining IDs for deduplication, and dismissals apply per paper or writing. The matcher uses local term weights, CJK word segmentation and names from short assistant lookups. It skips the current PDF pages and passages already on screen or quoted in the writing. The HTML marks live outside the frame's document body, and the PDF marks use page coordinates without entering the annotation store. The writing cache retains complete cited passages and the original timestamps when it is rebuilt. Learning logs and echo preferences stay on the device.

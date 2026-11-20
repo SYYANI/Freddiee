@@ -1,3 +1,5 @@
+import { htmlReadingBlocks, showHtmlEchoMarks } from './htmlReadingFocus'
+import type { ReaderEchoProps } from './readingFocus'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { AssistantHistoryAnchor, Note, NoteSelectionContext, TranslationDisplayMode } from '../../shared/types'
 import { buildMatcher, type FindRequest, type FindStatus } from './find'
@@ -36,6 +38,8 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   navigation?: { id: string; htmlSelector?: string; quote?: string; outline?: boolean } | null
   onOutline?: (entries: DocumentOutlineEntry[], currentID?: string) => void
   onSelection?: (selection: NoteSelectionContext | null) => void
+  onSelectionGesture?: (held: boolean) => void
+  onSelectionPosition?: (attachmentId: string, rect: NoteSelectionContext['rect']) => void
   assistantHistory?: AssistantHistoryAnchor[]
   onAssistantHistoryActivated?: (anchor: AssistantHistoryAnchor, selection: NoteSelectionContext) => void
   sidenotes: Note[]
@@ -45,7 +49,7 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   regionCommand?: { action: 'undo' | 'redo' | 'restoreAll'; token: number } | null
   onRegionState?: (state: RegionEditState) => void
   onLinkActivated: (url: string) => void
-}>(function HtmlView(props, ref) {
+} & ReaderEchoProps>(function HtmlView(props, ref) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [source, setSource] = useState<string>()
   const [loadedToken, setLoadedToken] = useState(0)
@@ -142,7 +146,19 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
     // Images may change the height after the first layout.
     setTimeout(restore, 120)
     let scrollTimer: ReturnType<typeof setTimeout> | undefined
+    let positionFrame: number | undefined
+    const updatePosition = (): void => {
+      positionFrame ??= requestAnimationFrame(() => {
+        positionFrame = undefined
+        const selection = document.getSelection()
+        const box = frame.current?.getBoundingClientRect()
+        if (!box || !selection || selection.isCollapsed || !selection.rangeCount || documentOf() !== document) return
+        const rect = selection.getRangeAt(0).getBoundingClientRect()
+        props.onSelectionPosition?.(props.attachmentId, { x: box.left + rect.left, y: box.top + rect.top, width: rect.width, height: rect.height })
+      })
+    }
     window_.addEventListener('scroll', () => {
+      updatePosition()
       setScrollTop(scroller.scrollTop)
       clearTimeout(scrollTimer)
       scrollTimer = setTimeout(() => {
@@ -152,6 +168,7 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
       }, 200)
     }, { passive: true })
     window_.addEventListener('resize', () => {
+      updatePosition()
       layoutCallbacks.current.applyStyles()
       layoutCallbacks.current.updateSidenotes()
     })
@@ -166,11 +183,34 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
       }
       if (/^https?:/i.test(anchor.href)) props.onLinkActivated(anchor.href)
     })
-    document.addEventListener('mouseup', () => setTimeout(reportSelection, 0))
-    document.addEventListener('keyup', () => setTimeout(reportSelection, 0))
+    let pendingSelection: ReturnType<typeof setTimeout>
+    let pointerHeld = false
+    const scheduleSelection = (): void => {
+      clearTimeout(pendingSelection)
+      pendingSelection = setTimeout(() => { if (!pointerHeld && documentOf() === document) reportSelection() }, 0)
+    }
+    document.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || (event.target as Element | null)?.closest?.('[data-rp-reader]')) return
+      pointerHeld = true
+      props.onReaderMotion?.()
+      props.onSelectionGesture?.(true)
+    })
+    const pointerReleased = (): void => {
+      if (pointerHeld) { pointerHeld = false; props.onSelectionGesture?.(false); scheduleSelection() }
+    }
+    window_.addEventListener('pointerup', pointerReleased, true)
+    window_.addEventListener('pointercancel', pointerReleased, true)
+    window_.addEventListener('blur', pointerReleased)
+    document.addEventListener('mouseup', () => { pointerReleased(); scheduleSelection() })
+    document.addEventListener('keyup', scheduleSelection)
     document.addEventListener('selectionchange', () => {
       if (Date.now() < historySelectionGraceUntil.current) return
-      if (document.getSelection()?.isCollapsed) props.onSelection?.(null)
+      if (document.getSelection()?.isCollapsed) {
+        clearTimeout(pendingSelection)
+        pendingSelection = setTimeout(() => {
+          if (documentOf() === document && document.getSelection()?.isCollapsed) props.onSelection?.(null)
+        }, 0)
+      }
     })
     // Drag events do not bubble out of an iframe. Forward file drags to the iframe element so
     // the window-wide PDF drop target can show its hover treatment and handle the drop.
@@ -223,7 +263,7 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
     const quote = selection.toString().replace(/\s+/g, ' ').trim()
     if (!quote) return
     const range = selection.getRangeAt(0)
-    const startElement = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement
+    const startElement = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement
     const block = startElement?.closest(blockSelector) ?? startElement
     if (!block) return
     const translation = startElement?.closest('.rp-translation-block')
@@ -237,11 +277,48 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
     props.onSelection?.({
       attachmentId: props.attachmentId,
       quote,
+      translated: Boolean(translation),
       htmlSelector: elementPath(sourceBlock),
       context,
       rect: { x: frameRect.left + rect.left, y: frameRect.top + rect.top, width: rect.width, height: rect.height }
     })
   }
+
+  useEffect(() => {
+    const document = documentOf()
+    const view = frame.current?.contentWindow
+    if (!props.onReadingFocus || !loadedToken || !view || !document?.body) return
+    let timer: ReturnType<typeof setTimeout>
+    const report = (): void => props.onReadingFocus?.({
+      paperId: props.paperId, attachmentId: props.attachmentId, pageIndices: [],
+      blocks: props.regionEditing || props.displayMode === 'translated' ? [] : htmlReadingBlocks(document)
+    })
+    const schedule = (): void => {
+      clearTimeout(timer)
+      timer = setTimeout(report, 125)
+    }
+    const motion = (): void => {
+      props.onReaderMotion?.()
+      schedule()
+    }
+    const observer = new ResizeObserver(schedule)
+    observer.observe(document.body)
+    view.addEventListener('scroll', motion, { passive: true })
+    view.addEventListener('resize', motion)
+    schedule()
+    return () => {
+      view.removeEventListener('scroll', motion)
+      view.removeEventListener('resize', motion)
+      observer.disconnect()
+      clearTimeout(timer)
+    }
+  }, [loadedToken, props.paperId, props.attachmentId, props.onReadingFocus, props.onReaderMotion, props.displayMode, props.regionEditing, props.segmentUpdate?.sequence, regionRevision])
+
+  useEffect(() => {
+    const host = frame.current
+    if (!host || !loadedToken || !props.echoMarks || props.regionEditing || props.displayMode === 'translated') return
+    return showHtmlEchoMarks(host, props.echoMarks, props.onEchoMark)
+  }, [loadedToken, props.echoMarks, props.onEchoMark, props.regionEditing, props.displayMode, props.fontSize, regionRevision])
 
   // MARK: Live translation segments
 

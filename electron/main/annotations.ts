@@ -70,11 +70,12 @@ export class AnnotationStore {
     }
   }
 
-  async save(paperId: string, attachmentId: string, records: PdfAnnotationRecord[]): Promise<void> {
+  async save(paperId: string, attachmentId: string, records: PdfAnnotationRecord[]): Promise<PdfAnnotationRecord[]> {
     this.store.attachment(paperId, attachmentId)
     const seen = new Set<string>()
     const valid = records.filter((record) => isAnnotationRecord(record) && !seen.has(record.id.toUpperCase()) && seen.add(record.id.toUpperCase()))
     await this.write(paperId, attachmentId, valid)
+    return valid
   }
 
   /** Writes the annotations into a copy of the PDF and returns how many were exported. */
