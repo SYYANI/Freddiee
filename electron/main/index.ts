@@ -1,5 +1,6 @@
 import type { LearningQuery } from '../../shared/learning'
 import { annotationEvents, conversationEvents, LearningService, noteEvent, writingEvents } from './learning'
+import { workerSentenceSimilarity } from './sentenceSimilarityClient'
 import electron from 'electron'
 import type { BrowserWindowConstructorOptions, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron'
 import { access, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -38,7 +39,7 @@ import { outlineSources, type DocumentOutlineSource } from '../../shared/outline
 import { AssistantService } from './assistant'
 import { safeFileName, atomicWriteFile } from './files'
 import { ImportError, PaperImporter, readPDFMetadata } from './importer'
-import { complete, LLMError, routeFor } from './llm'
+import { complete, LLMError, resolveLearningRoute, routeFor } from './llm'
 import { SecretStore } from './secrets'
 import { builtInProviders, FreddieStore } from './store'
 import { TranslationService, translationDisplayCSS } from './translation'
@@ -141,7 +142,13 @@ app.whenReady().then(async () => {
     if (event.type === 'finished' || event.type === 'failed' || event.type === 'cancelled') void refreshTranslatedIds()
   }, () => translator, () => app.getAppPath())
   assistant = new AssistantService(store, secrets, (event) => windows.main?.webContents.send('assistant:event', event), () => translator)
-  learning = new LearningService(store, annotations, assistant, writings, () => broadcast('learning:changed'))
+  learning = new LearningService(store, annotations, assistant, writings, () => broadcast('learning:changed'), {
+    resolveRoute: () => resolveLearningRoute(store, secrets, translator),
+    complete,
+    translator: () => translator,
+    allowAutomatic: true
+  }, workerSentenceSimilarity())
+  assistant.setLearningContext((text) => learning.assistantSources(text, translator))
   recordLearning(learning.initialize())
   void refreshTranslatedIds()
   sync = new SyncController({
@@ -810,11 +817,16 @@ function registerIpc(): void {
       const pageIndices = Array.isArray(query.pageIndices) ? query.pageIndices.slice(0, 20).filter((page) => Number.isSafeInteger(page) && page >= 0) : []
       return learning.echoes({ paperId, attachmentId, pageIndices, blocks: bounded })
     }
-    const citations = Array.isArray(query.citations) ? query.citations.slice(0, 500).filter((text) => typeof text === 'string').map((text) => text.slice(0, 4_000)) : []
-    return learning.echoes({ writingId: requireUUID(query.writingId), paragraph: String(query.paragraph).slice(0, 4_000), citations })
+    const fullText = typeof query.fullText === 'string' ? query.fullText.slice(0, 2_000_000) : ''
+    return learning.echoes({ writingId: requireUUID(query.writingId), paragraph: String(query.paragraph).slice(0, 4_000), fullText })
   })
   handle('learning:recall', (_event, quote: string) => learning.recall(String(quote).slice(0, 241)))
-  handle('learning:rename', (_event, name: string, target: string) => learning.rename(String(name).trim().slice(0, 200), String(target).trim().slice(0, 200)))
+  handle('learning:rename-concept', (_event, conceptId: string, name: string) => learning.renameConcept(String(conceptId).slice(0, 400), String(name).trim().slice(0, 200)))
+  handle('learning:collect', (_event, paperId: string) => {
+    const id = requireUUID(paperId)
+    if (store.database.papers.some((paper) => paper.id === id)) recordLearning(learning.collect(id))
+  })
+  handle('learning:open-questions', (_event, paperId: string) => learning.openQuestions(requireUUID(paperId)))
   handle('learning:dismiss', (_event, context: { paperId: string } | { writingId: string }, paperId: string, id: string) => {
     const key = 'paperId' in context ? `paper/${requireUUID(context.paperId).toUpperCase()}` : `writing/${requireUUID(context.writingId).toUpperCase()}`
     return learning.dismiss(key, requireUUID(paperId), String(id).slice(0, 500))
@@ -1070,7 +1082,8 @@ function sanitizeSettings(patch: Partial<AppSettings>): Partial<AppSettings> {
   assign('showPDFZoomControls', isBoolean)
   assign('pdfHandToolEnabled', isBoolean)
   assign('latexTranslationEnabled', isBoolean)
-  for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'lastOpenedPaperId', 'currentWritingId'] as const) assign(key, optionalUUID)
+  for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'learningModelId', 'lastOpenedPaperId', 'currentWritingId'] as const) assign(key, optionalUUID)
+  assign('learningAutoOrganize', isBoolean)
   assign('assistantWebSearch', isBoolean)
   assign('selectionAutoAction', (value) => value === 'off' || value === 'translate' || value === 'gloss')
   assign('inspectorCollapsed', isBoolean)

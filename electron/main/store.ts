@@ -18,7 +18,7 @@ import type {
 import { defaultDigestTemplate } from '../../shared/digest'
 import { atomicWriteFile } from './files'
 
-export const schemaVersion = 9
+export const schemaVersion = 10
 
 type StoredProvider = Omit<ProviderProfile, 'apiKeyConfigured' | 'isBuiltIn'>
 
@@ -97,6 +97,7 @@ export const defaultSettings = (): AppSettings => ({
   pdfHandToolEnabled: false,
   assistantWebSearch: false,
   selectionAutoAction: 'off',
+  learningAutoOrganize: true,
   latexTranslationEnabled: false,
   inspectorCollapsed: false,
   inspectorMode: 'paper',
@@ -421,7 +422,7 @@ export class FreddieStore {
 
   private clearRoutes(modelIds: Set<string>): void {
     const settings = this.data.settings
-    for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId'] as const) {
+    for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'learningModelId'] as const) {
       if (settings[key] && modelIds.has(settings[key]!)) delete settings[key]
     }
   }
@@ -593,8 +594,10 @@ interface MigrationResult {
 export function migrateDatabase(value: Record<string, unknown>): MigrationResult {
   const version = typeof value.schemaVersion === 'number' ? value.schemaVersion : 1
   if (version > schemaVersion) throw new Error(`library.json was written by a newer Freddie (schema ${version}).`)
+  // Schema 10 adds the learning record model and automatic organizing, on as in native Freddie.
+  if (version === 10) return { database: normalizeDatabase(value as Partial<Database>), legacyWritings: [] }
   // Schema 9 enables the mutually exclusive selection actions, off for existing libraries.
-  if (version === 9) return { database: normalizeDatabase(value as Partial<Database>), legacyWritings: [] }
+  if (version === 9) return migrateV9(value as Partial<Database>)
   if (version === 8) return migrateV8(value as Partial<Database>)
   if (version === 7) return migrateV7(value as Partial<Database>)
   if (version === 6) return migrateV6(value as Partial<Database>)
@@ -630,11 +633,18 @@ function normalizeDatabase(value: Partial<Database>): Database {
   }
 }
 
-function migrateV8(value: Partial<Database>): MigrationResult {
+function migrateV9(value: Partial<Database>): MigrationResult {
   return { database: normalizeDatabase({
     ...value,
-    settings: { ...defaultSettings(), ...value.settings, selectionAutoAction: 'off' }
+    settings: { ...defaultSettings(), ...value.settings, learningAutoOrganize: true }
   }), legacyWritings: [] }
+}
+
+function migrateV8(value: Partial<Database>): MigrationResult {
+  return migrateV9({
+    ...value,
+    settings: { ...defaultSettings(), ...value.settings, selectionAutoAction: 'off' }
+  })
 }
 
 /** Schema 8 keeps text inside figures untranslated unless the user opts in, as native Freddie does. */

@@ -31,6 +31,7 @@ export class AssistantService {
   private readonly running = new Map<string, AbortController>()
   private readonly textCache = new Map<string, { key: string; chunks: Chunk[] }>()
   private readonly conversationWrites = new Map<string, Promise<void>>()
+  private learningContext?: (text: string) => Promise<AssistantSource[]>
 
   constructor(
     private readonly store: FreddieStore,
@@ -38,6 +39,11 @@ export class AssistantService {
     private readonly emit: (event: AssistantStreamEvent) => void,
     private readonly translator: () => Translator
   ) {}
+
+  /** What the reader already learned about the terms in a passage, from their organized records. */
+  setLearningContext(context: (text: string) => Promise<AssistantSource[]>): void {
+    this.learningContext = context
+  }
 
   stop(requestId: string): void {
     this.running.get(requestId)?.abort()
@@ -56,6 +62,10 @@ export class AssistantService {
       const nearby = Boolean(request.selectionMode)
       this.emit({ requestId: request.requestId, type: 'progress', text: t('Collecting paper context...') })
       const sources = nearby || request.action === 'translate' ? [] : await this.retrieveSources(request)
+      // A plain translation does not need the reader's records, and the quick gloss stays short and uncited.
+      if (!nearby && request.action !== 'translate' && this.learningContext) {
+        sources.push(...await this.learningContext([request.selection.quote, request.question ?? ''].join('\n')).catch(() => []))
+      }
       const webSearch = !nearby && settings.assistantWebSearch && route.apiStyle !== 'chat-completions' && request.action !== 'translate'
       if (webSearch) this.emit({ requestId: request.requestId, type: 'progress', text: t('Searching the web...') })
       const notes = nearby ? '' : this.store.notes(paper.id).filter((note) => note.body.trim()).map((note) => `- ${note.quote ? `“${note.quote.slice(0, 200)}” — ` : ''}${note.body.trim()}`).join('\n')
@@ -227,7 +237,7 @@ function score(text: string, terms: Set<string>): number {
 
 export function assistantMessages(request: AssistantRequest, paperTitle: string, targetLanguage: string, paperMetadata: string, userNotes: string, sources: AssistantSource[], webSearch: boolean): ChatMessage[] {
   const task = request.selectionMode === 'gloss'
-    ? `Answer in ${targetLanguage} with two short parts. Begin with a bold localized heading meaning “Translation” and translate SELECTED_TEXT faithfully, preserving terminology, symbols, numbers, and citations. Omit that part if the text is already in ${targetLanguage}. Then use a bold localized heading meaning “In plain words” and explain the passage to a newcomer in at most four short sentences. Define essential jargon and use LOCAL_CONTEXT only to disambiguate the passage. Add no source labels or unsupported claims.`
+    ? `The reader just selected SELECTED_TEXT and wants to understand it at a glance. Answer in ${targetLanguage} with exactly two short parts, each starting with a bold Markdown label written in ${targetLanguage}: first a label meaning "Translation", followed by a faithful translation of SELECTED_TEXT that keeps its terminology, symbols, numbers, and citations; then a label meaning "In plain words", followed by what the passage is saying, explained the way you would to a curious newcomer. Use everyday words and short sentences, explain each piece of jargon in a few words the first time it appears, and add one concrete example or analogy only when it makes the idea easier. Keep the second part to at most four sentences. If SELECTED_TEXT is already written in ${targetLanguage}, leave out the translation part. Use LOCAL_CONTEXT only to work out what the passage means here. Do not add source labels, and do not invent claims that the supplied material does not support.`
     : request.action === 'translate'
     ? `Translate only SELECTED_TEXT into ${targetLanguage}. Preserve its meaning, uncertainty, terminology, symbols, numbers, citations, and Markdown emphasis. Use LOCAL_CONTEXT only to disambiguate meaning. Do not explain or summarize.`
     : request.action === 'explain'

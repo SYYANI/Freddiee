@@ -47,6 +47,20 @@ async function render(overrides: Partial<ComponentProps<typeof Inspector>> = {})
   await act(async () => root.render(createElement(Inspector, props)))
 }
 
+describe('inspector tabs', () => {
+  it('shows native Freddie’s flat tabs in its order, with a dot for new echoes', async () => {
+    const onMode = vi.fn()
+    await render({ hasNewEchoes: true, onMode })
+    const tabs = [...container.querySelectorAll<HTMLButtonElement>('.inspector-tabs [role="tab"]')]
+    expect(tabs.map((tab) => tab.querySelector('.inspector-tab-title > span:not(.sizer):not(.inspector-tab-badge)')?.textContent)).toEqual(['Paper', 'Writing', 'Echoes'])
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false'])
+    expect(tabs[2].querySelector('.inspector-tab-badge')).not.toBeNull()
+    expect(container.querySelector('.segmented')).toBeNull()
+    await act(async () => tabs[2].click())
+    expect(onMode).toHaveBeenCalledWith('learning')
+  })
+})
+
 describe('inspector summary visibility and lifecycle', () => {
   it('does not request summaries while collapsed, including when selecting different PDFs', async () => {
     await render({ collapsed: true })

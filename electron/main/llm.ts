@@ -90,6 +90,11 @@ export async function resolveRoute(kind: RouteKind, store: FreddieStore, secrets
         ? t('Choose a reading assistant model in Settings first.')
         : t('Choose a document translation model in Settings first.'))
   }
+  return resolveModelRoute(selected, store, secrets, t)
+}
+
+/** The route of one model profile; throws when it is missing, disabled or has no key. */
+export async function resolveModelRoute(selected: string, store: FreddieStore, secrets: SecretStore, t: Translator): Promise<ResolvedRoute> {
   const model = store.database.models.find((item) => item.id === selected)
   if (!model) throw new RouteError(t('The selected translation model could not be found.'))
   if (!model.isEnabled) throw new RouteError(t('The selected model “%@” is disabled.', model.name))
@@ -104,6 +109,16 @@ export async function resolveRoute(kind: RouteKind, store: FreddieStore, secrets
   const apiKey = (await secrets.key(provider.id))?.trim()
   if (!apiKey) throw new RouteError(t('No API key is saved for provider “%@”.', provider.name))
   return routeFor(provider, model, apiKey)
+}
+
+/** Learning records use the learning model, then the reading assistant's, then the HTML
+ * model. A chosen model that was deleted or disabled falls back instead of stopping. */
+export async function resolveLearningRoute(store: FreddieStore, secrets: SecretStore, t: Translator): Promise<ResolvedRoute | undefined> {
+  const settings = store.database.settings
+  for (const id of new Set([settings.learningModelId, settings.assistantModelId, settings.htmlModelId].filter((value): value is string => Boolean(value)))) {
+    try { return await resolveModelRoute(id, store, secrets, t) } catch { /* try the next one */ }
+  }
+  return undefined
 }
 
 export function routeFor(provider: { id: string; name: string; baseURL: string; apiStyle: LLMAPIStyle }, model: Pick<ModelProfile, 'id' | 'modelName' | 'temperature' | 'topP' | 'maxTokens' | 'thinkingMode' | 'reasoningEffort'>, apiKey: string): ResolvedRoute {

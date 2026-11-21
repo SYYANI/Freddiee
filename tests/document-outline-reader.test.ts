@@ -31,6 +31,7 @@ beforeEach(() => {
     translation: { onEvent: () => () => {} },
     sync: { onApplied: () => () => {}, setReaderActivity: vi.fn(), setNoteEditing: vi.fn() },
     assistant: { historyAnchors: vi.fn(async () => []) },
+    learning: { openQuestions: vi.fn(async () => []), recall: vi.fn(async () => ({ concepts: [], events: {} })), onChange: () => () => {} },
     outline: { load: vi.fn(async () => ({ algorithmVersion: 2, fingerprint: 'f', variants: [], candidates: [] })), cancel: vi.fn(async () => {}) },
     shell: { assetURL: () => 'freddie://paper/test/a/pdf' }
   } })

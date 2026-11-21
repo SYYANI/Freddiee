@@ -1,5 +1,5 @@
 import {
-  AlignLeft, AppWindowMac, Book, BookOpen, Bookmark, Check, ChevronDown, ChevronRight, ChevronUp, CircleArrowUp, CircleCheck, CircleEllipsis,
+  ALargeSmall, AlignLeft, AppWindowMac, Book, BookOpen, BookText, Bookmark, Ellipsis, Lightbulb, MessageCircleQuestion, Pencil, Quote, Radio, SquareArrowOutUpRight, TextCursorInput, Check, ChevronDown, ChevronRight, ChevronUp, CircleArrowUp, CircleCheck, CircleEllipsis,
   CirclePlus, CircleStop, CircleX, Copy, Earth, Eraser, File, FileClock, FileDown, FilePlus, FileText, FileUp, Folder, FolderMinus, Highlighter,
   Info, Languages, Link, ListTree, Pin, Minus, MessageCircle, MousePointer2, NotebookPen, PanelLeft, PanelRight, PencilLine, Plus, Redo2, RefreshCcw, RefreshCw,
   RotateCcw, ScanText, ScrollText, Search, Settings, Share, Sparkles, SquarePen, SquareStack, Star, StarOff, StickyNote,
@@ -75,7 +75,17 @@ const symbols: Record<string, LucideIcon> = {
   'arrow.counterclockwise': RotateCcw,
   'bookmark': Bookmark,
   'text.alignleft': AlignLeft,
-  'exclamationmark.triangle': TriangleAlert
+  'exclamationmark.triangle': TriangleAlert,
+  'ellipsis': Ellipsis,
+  'pencil': Pencil,
+  'text.book.closed': BookText,
+  'dot.radiowaves.left.and.right': Radio,
+  'questionmark.bubble': MessageCircleQuestion,
+  'lightbulb': Lightbulb,
+  'quote.opening': Quote,
+  'text.insert': TextCursorInput,
+  'arrow.up.forward.square': SquareArrowOutUpRight,
+  'textformat.size': ALargeSmall
 }
 
 export interface IconProps {

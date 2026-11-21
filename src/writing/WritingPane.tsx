@@ -1,9 +1,10 @@
-import { useLearningEchoes } from '../learning/useLearningEchoes'
+import { useWritingEchoes } from '../learning/useLearningEchoes'
 import { WritingEchoStrip } from '../learning/Echoes'
 import { writingEchoFocus } from './writingEchoFocus'
+import { dispatchWritingCommand } from './writingBus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { WritingMetadata } from '../../shared/types'
-import { citationLabel, citationRecords, citedPaperIds, quoteCitationMarkdown, renameWriting, wordCount } from '../../shared/writing'
+import { citedPaperIds, renameWriting, wordCount } from '../../shared/writing'
 import { useApp } from '../app/context'
 import { confirmDestructive, errorText, alertError, popupMenu } from '../app/native'
 import { Button, IconButton, PromptSheet } from '../ui/controls'
@@ -29,8 +30,8 @@ export function WritingPane({ presentation, onOpenCitation }: {
   const current = writings.find((writing) => writing.id === snapshot.settings.currentWritingId) ?? writings[0]
   const [text, setText] = useState<string | null>(null)
   const [caret, setCaret] = useState(0)
-  const citations = useMemo(() => text ? citationRecords(text).flatMap((citation) => citation.passage ?? citation.quotePrefix ?? []) : [], [text])
-  const echoes = useLearningEchoes(current && text ? { writingId: current.id, paragraph: writingEchoFocus(text, caret), citations } : null)
+  const echoQuery = useMemo(() => current && text ? { writingId: current.id, paragraph: writingEchoFocus(text, caret), fullText: text } : null, [current?.id, text, caret])
+  const echoes = useWritingEchoes(echoQuery)
   const [loadError, setLoadError] = useState(false)
   const [renaming, setRenaming] = useState<WritingMetadata | null>(null)
   const [focusToken, setFocusToken] = useState(0)
@@ -91,7 +92,10 @@ export function WritingPane({ presentation, onOpenCitation }: {
 
   useEffect(() => window.freddie.writings.onCommand((command) => {
     if (command.type === 'focus') setFocusToken((value) => value + 1)
-  }), [])
+    // The main window sends quotations here while this window is open; there the main
+    // window's own listener handles them.
+    if (command.type === 'insert-citation' && presentation === 'window') dispatchWritingCommand(command)
+  }), [presentation])
 
   const onChange = (value: string): void => {
     if (!current) return
@@ -243,15 +247,8 @@ export function WritingPane({ presentation, onOpenCitation }: {
           handleRef={editorHandle}
         />
       )}
-      {current && <WritingEchoStrip key={current.id} echoes={echoes} context={{ writingId: current.id }} onOpenCitation={onOpenCitation}
-        onQuote={(event) => {
-          const source = snapshot.papers.find((paper) => paper.id.toUpperCase() === event.paperID)
-          if (!source || !event.quote) return
-          const year = source.publishedAt ? new Date(source.publishedAt).getFullYear() : undefined
-          editorHandle.current?.insertAtCursor(`\n\n${quoteCitationMarkdown(event.quote, citationLabel(source.authors, source.title, year, event.pageIndex), {
-            paperId: source.id, attachmentId: event.attachmentID, pageIndex: event.pageIndex, htmlSelector: event.htmlSelector, quotePrefix: event.quote.slice(0, 40)
-          })}\n\n`)
-        }} />}
+      {current && <WritingEchoStrip key={current.id} echoes={echoes} writingId={current.id} onOpenCitation={onOpenCitation}
+        onInsert={(markdown) => { dispatchWritingCommand({ type: 'insert-citation', markdown }) }} />}
       <div className="writing-footer">
         {snapshot.writingError ? <span className="error">{snapshot.writingError}</span> : (
           <>

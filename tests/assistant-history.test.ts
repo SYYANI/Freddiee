@@ -436,7 +436,7 @@ describe('automatic selection actions', () => {
     api.conversation.mockResolvedValue(snapshot('stored'))
     const props = { ...overlayProps(), conversationIdentity: 'stored', onConversationSaved: vi.fn() }
     await act(async () => root.render(createElement(SelectionAssistant, props)))
-    await act(async () => (container.querySelector('[aria-label="Delete Conversation"]') as HTMLButtonElement).click())
+    await act(async () => (container.querySelector('[aria-label="Delete This Conversation"]') as HTMLButtonElement).click())
     expect(api.deleteConversation).toHaveBeenCalledExactlyOnceWith('paper', 'stored')
     expect(props.onConversationSaved).toHaveBeenCalledOnce()
     expect(props.onDismiss).toHaveBeenCalledOnce()

@@ -4,7 +4,7 @@ import { commonItemTypes, decodeEditableAuthors, displayAuthors, editableAuthors
 import { formatDate, useApp } from '../app/context'
 import { confirmDestructive, errorText, popupMenu } from '../app/native'
 import { useSyncNoteEditing, useSyncReaderActivity } from '../app/syncActivity'
-import { IconButton, SegmentedPicker, Spinner } from '../ui/controls'
+import { IconButton, Spinner } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 import { NoteMarkdown } from '../ui/NoteMarkdown'
 import { WritingPane } from '../writing/WritingPane'
@@ -33,13 +33,16 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
       {/* The fixed reader toolbar spans this strip and owns its drag region; a
           later drag region here would override the toolbar buttons' no-drag. */}
       <div className="inspector-toolbar-spacer" />
-      <div className="inspector-picker">
-        <SegmentedPicker
-          label={t('Inspector')}
-          value={mode}
-          onChange={onMode}
-          options={[{ value: 'paper', title: t('Paper') }, { value: 'learning', title: hasNewEchoes ? `${t('Echoes')} ·` : t('Echoes') }, { value: 'writing', title: t('Writing') }]}
-        />
+      {/* Native Freddie's macOS tab bar (df77441): flat titles between dividers, the selected
+          one semibold and underlined; each reserves its semibold width so tabs stay put. */}
+      <div className="inspector-tabs" role="tablist" aria-label={t('Inspector')}>
+        {([['paper', t('Paper')], ['writing', t('Writing')], ['learning', t('Echoes')]] as const).map(([value, title]) => {
+          const badge = value === 'learning' && hasNewEchoes
+          return <button key={value} type="button" role="tab" aria-selected={mode === value} className={mode === value ? 'selected' : ''}
+            aria-label={badge ? `${title}, ${t('New echoes')}` : title} onClick={() => onMode(value)}>
+            <span className="inspector-tab-title"><span className="sizer" aria-hidden="true">{title}</span><span>{title}</span>{badge && <span className="inspector-tab-badge" />}</span>
+          </button>
+        })}
       </div>
       {mode === 'paper' ? (
         paper ? (

@@ -381,13 +381,16 @@ html[data-effects="reduced"] .document-outline { background: var(--glass-bg); }
   height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle, #0a84ff 0 3px, transparent 3.5px 5.5px, #0a84ff66 6px 7px, transparent 7.5px);
-  opacity: .72;
+  background: transparent;
+  opacity: .75;
   cursor: pointer;
   user-select: none;
+  transition: opacity .18s ease, transform .18s ease;
 }
-
+/* Native Freddie's ripple: a dot with a faint ring. */
+.reader-echo-mark::before { content: ''; position: absolute; left: 6px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: rgb(10, 132, 255); }
+.reader-echo-mark::after { content: ''; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 1px solid rgba(10, 132, 255, .45); }
+.reader-echo-mark:hover, .reader-echo-mark:focus-visible { opacity: 1; transform: scale(1.18); }
 .reader-echo-mark[data-seen="true"] { opacity: .3; }
-.reader-echo-mark:hover, .reader-echo-mark:focus-visible { opacity: 1; }
+.reader-echo-mark[data-seen="true"]:hover { opacity: .8; }
 @media print { .reader-echo-mark { display: none; } }

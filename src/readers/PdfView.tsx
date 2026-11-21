@@ -1,6 +1,6 @@
 import { pdfPageText, withPDFWordSpaces } from '../../shared/pdfText'
 import { limitedReadingBlocks, type ReaderEchoProps } from './readingFocus'
-import { pageReadingParagraphs, type PdfReadingParagraph } from './pdfReadingFocus'
+import { echoMarkLeft, echoMarkSize, pageReadingParagraphs, type PdfReadingParagraph } from './pdfReadingFocus'
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
@@ -928,8 +928,8 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
           const left = pageLeft(sizes[index].width * scale, readerWidth)
           return <button key={mark.id} type="button" className="reader-echo-mark" data-seen={mark.seen}
             title={mark.label} aria-label={mark.label}
-            style={{ top: tops[index] + (paragraph.first.top + paragraph.first.height / 2) * scale - 9,
-              left: Math.max(left + 2, left + paragraph.first.left * scale - 25) }}
+            style={{ top: tops[index] + (paragraph.first.top + paragraph.first.height / 2) * scale - echoMarkSize / 2,
+              left: left + echoMarkLeft(paragraph, sizes[index].width, scale) }}
             onPointerDown={(event) => { event.preventDefault(); event.stopPropagation() }}
             onClick={(event) => props.onEchoMark?.(mark.id, event.currentTarget.getBoundingClientRect())}
           />

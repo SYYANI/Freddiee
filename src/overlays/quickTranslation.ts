@@ -25,3 +25,36 @@ export function nearbySelectionContext(quote: string, context?: string): string 
   const offset = text.indexOf(quote.replace(/\s+/g, ' ').trim().slice(0, 32))
   return offset < 0 ? (text.length <= 1_000 ? text : undefined) : text.slice(Math.max(0, offset - 500), offset + quote.length + 500)
 }
+
+export const bubblePlacement = { margin: 12, gap: 6, narrowWidthLimit: 320, wideWidthLimit: 560, bottomInset: 64 }
+
+export interface BubbleRect { x: number; y: number; width: number; height: number }
+
+/** Where the bubble goes, in the container's coordinates (origin at the top left), as native
+ * `QuickTranslationBubblePlacement`: just under the selection (centred when narrower than it,
+ * from its leading edge when wider), above it when there is no room below, never outside.
+ * `measure` gives the bubble's size for a width limit and an optional height limit. */
+export function bubbleFrame(anchor: BubbleRect, container: { width: number; height: number },
+  measure: (maximumWidth: number, maximumHeight?: number) => { width: number; height: number }): BubbleRect {
+  const { margin, gap, narrowWidthLimit, wideWidthLimit, bottomInset } = bubblePlacement
+  const availableWidth = Math.max(0, container.width - margin * 2)
+  const widthLimit = Math.min(availableWidth, Math.max(narrowWidthLimit, Math.min(anchor.width, wideWidthLimit)))
+  const spaceBelow = container.height - bottomInset - (anchor.y + anchor.height + gap)
+  const spaceAbove = anchor.y - gap - margin
+  let size = measure(widthLimit)
+  const below = size.height <= spaceBelow || spaceBelow >= spaceAbove
+  const availableHeight = Math.max(0, below ? spaceBelow : spaceAbove)
+  if (size.height > availableHeight) {
+    size = measure(widthLimit, availableHeight)
+    size = { width: size.width, height: Math.min(size.height, availableHeight) }
+  }
+  const width = Math.min(size.width, widthLimit)
+  const maximumX = Math.max(margin, container.width - margin - width)
+  const preferredX = width <= anchor.width ? anchor.x + anchor.width / 2 - width / 2 : anchor.x
+  return {
+    x: Math.min(Math.max(preferredX, margin), maximumX),
+    y: below ? anchor.y + anchor.height + gap : anchor.y - gap - size.height,
+    width,
+    height: size.height
+  }
+}

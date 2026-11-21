@@ -1,5 +1,7 @@
 import type { LearningEcho, LearningEvent } from '../../shared/learning'
 import { EchoFan } from '../learning/Echoes'
+import { OpenQuestionNotice, useOpenQuestions } from '../learning/OpenQuestionNotice'
+import { selectionAnchorStore } from '../learning/stores'
 import { groupEchoesByBlock, type EchoMark, type ReadingFocus } from '../readers/readingFocus'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Attachment, AssistantHistoryAnchor, AssistantSource, Note, NoteNavigationRequest, NoteSelectionContext, Paper, ReaderMode, TranslationDisplayMode, TranslationEvent } from '../../shared/types'
@@ -97,14 +99,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const readingAttachmentId = readerMode === 'html' ? html?.id : readerMode === 'translatedPDF' ? undefined : sourcePDF?.id
   const echoGroups = useMemo(() => groupEchoesByBlock(props.echoAttachmentId === readingAttachmentId ? props.echoes : []), [props.echoes, props.echoAttachmentId, readingAttachmentId])
   const echoMarks = useMemo(() => new Map<string, EchoMark>([...echoGroups].map(([id, echoes]) => [id, {
-    id, label: t('Related passages (%lld)', echoes.length), seen: echoes.every((echo) => props.seenEchoes.has(echo.event.subject))
+    id, label: t('%lld echoes', echoes.length), seen: echoes.every((echo) => props.seenEchoes.has(echo.event.subject))
   }])), [echoGroups, props.seenEchoes, t])
+  // The fan marks the card on top as seen; opening it does not see the others.
   const openFan = useCallback((id: string, rect: DOMRect) => {
-    const echoes = echoGroups.get(id)
-    if (!echoes?.length) return
-    props.onEchoesOpened(echoes.map((echo) => echo.event.subject))
-    setFan({ id, rect })
-  }, [echoGroups, props.onEchoesOpened])
+    if (echoGroups.get(id)?.length) setFan({ id, rect })
+  }, [echoGroups])
   // Reset the old attachment's focus before the new view reports its first visible blocks.
   useLayoutEffect(() => {
     props.onReadingFocus(null)
@@ -137,10 +137,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [pendingTextNote, setPendingTextNote] = useState<{ side?: DualSide; pageIndex: number; point: { x: number; y: number } } | null>(null)
   const [selectionGesture, setSelectionGesture] = useState(false)
   const [assistantSelection, setAssistantSelection] = useState<NoteSelectionContext | null>(null)
-  const [selectionPosition, setSelectionPosition] = useState<{ attachmentId: string; rect: NoteSelectionContext['rect'] }>()
+  // Only the translation bubble reads the selection's position, so scrolling does not re-render the pane.
   const updateSelectionPosition = useCallback((attachmentId: string, rect: NoteSelectionContext['rect']) => {
-    setSelectionPosition({ attachmentId, rect })
+    selectionAnchorStore.set({ attachmentId, rect })
   }, [])
+  const [openQuestions, dismissOpenQuestions] = useOpenQuestions(paper?.id)
   const [assistantHistoryIdentity, setAssistantHistoryIdentity] = useState<string>()
   const [assistantHistoryOpenToken, setAssistantHistoryOpenToken] = useState(0)
   const assistantHistory = useAssistantHistory(paper?.id)
@@ -439,7 +440,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const showToolsMenu = async (anchor: HTMLElement): Promise<void> => {
     const selectionModes = [
       { id: 'auto:translate', label: t('Translate on Selection'), type: 'checkbox' as const, checked: settings.selectionAutoAction === 'translate' },
-      { id: 'auto:gloss', label: t('Translate and Explain on Selection'), type: 'checkbox' as const, checked: settings.selectionAutoAction === 'gloss' }
+      { id: 'auto:gloss', label: t('Translate & Explain on Selection'), type: 'checkbox' as const, checked: settings.selectionAutoAction === 'gloss' }
     ]
     const toggleSelectionMode = (mode: 'translate' | 'gloss'): void => {
       void window.freddie.settings.save({ selectionAutoAction: settings.selectionAutoAction === mode ? 'off' : mode })
@@ -470,13 +471,14 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       { id: 'markup:underline', label: t('Underline Selection'), enabled: annotationState.hasTextSelection },
       { id: 'markup:strikeOut', label: t('Strike Through Selection'), enabled: annotationState.hasTextSelection },
       { type: 'separator' },
+      // As in native Freddie: between the markup commands and the annotation colors.
+      ...selectionModes,
+      { type: 'separator' },
       { label: t('Annotation Color'), submenu: annotationColors.map((color) => ({ id: `color:${color.color}`, label: t(color.title), type: 'checkbox' as const, checked: tool.color === color.color })) },
       { label: t('Drawing Width'), submenu: [[1, 'Thin'], [2, 'Medium'], [5, 'Thick']].map(([width, title]) => ({ id: `width:${width}`, label: t(String(title)), type: 'checkbox' as const, checked: tool.lineWidth === width })) },
       { type: 'separator' },
       { id: 'undo', label: t('Undo PDF Annotation'), enabled: annotationState.canUndo },
-      { id: 'redo', label: t('Redo PDF Annotation'), enabled: annotationState.canRedo },
-      { type: 'separator' },
-      ...selectionModes
+      { id: 'redo', label: t('Redo PDF Annotation'), enabled: annotationState.canRedo }
     ], anchor)
     if (!choice) return
     const [kind, value] = choice.split(':')
@@ -1010,7 +1012,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
             onCancel={outline.cancel}
           />}
           {paper && fan && <EchoFan echoes={echoGroups.get(fan.id) ?? []} anchor={fan.rect}
-            context={{ paperId: paper.id }} onClose={closeFan} onOpened={props.onEchoesOpened}
+            paperId={paper.id} onClose={closeFan} onOpened={props.onEchoesOpened}
             onOpenCitation={(...args) => { closeFan(); props.onOpenCitation(...args) }} onQuote={props.onQuoteEcho} />}
           {paper && assistantSelection && assistantSelection.quote.trim() && (
             <SelectionAssistant
@@ -1021,7 +1023,6 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
               autoAction={autoAction}
               language={settings.targetLanguage}
               model={JSON.stringify([settings.assistantModelId, settings.htmlModelId, settings.pdfModelId, snapshot.models, snapshot.providers])}
-              anchor={selectionPosition?.attachmentId === assistantSelection.attachmentId ? selectionPosition?.rect : assistantSelection.rect}
               container={contentRef}
               onConversationSaved={assistantHistory.refresh}
               onInteraction={() => {
@@ -1059,6 +1060,8 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
               <IconButton icon="xmark" size={13} label={t('Close')} onClick={() => void window.freddie.settings.save({ translationSetupNoticeHandled: true })} />
             </div>
           )}
+          {paper && openQuestions.length > 0 && !assistantSelection &&
+            <OpenQuestionNotice questions={openQuestions} onDismiss={dismissOpenQuestions} onOpenCitation={props.onOpenCitation} />}
           {props.toast && <Toast message={props.toast} />}
           {capsulePhase && (
             <TranslationCapsule

@@ -1,4 +1,4 @@
-import type { LearningConcept, LearningEcho, LearningQuery } from './learning'
+import type { LearningEcho, LearningOpenQuestion, LearningQuery, LearningRecall } from './learning'
 // Domain and IPC contracts shared by the main process, preload bridge, and renderer.
 // The shapes mirror the native Freddie SwiftData models so both apps describe a
 // library the same way.
@@ -168,6 +168,9 @@ export interface AppSettings {
   assistantModelId?: string
   assistantWebSearch: boolean
   selectionAutoAction: 'off' | 'translate' | 'gloss'
+  /** Organizes learning records; the reading assistant's model when unset. */
+  learningModelId?: string
+  learningAutoOrganize: boolean
   /** Shows the optional arXiv LaTeX source translation route in the reader. */
   latexTranslationEnabled: boolean
   inspectorCollapsed: boolean
@@ -544,8 +547,13 @@ export interface FreddieAPI {
   }
   learning: {
     echoes(query: LearningQuery): Promise<LearningEcho[]>
-    recall(quote: string): Promise<LearningConcept[]>
-    rename(name: string, target: string): Promise<void>
+    recall(quote: string): Promise<LearningRecall>
+    /** Renames a concept in every paper's record; another concept's name merges the two. */
+    renameConcept(conceptId: string, name: string): Promise<void>
+    /** Collects the paper's events at a natural pause and organizes them when enough are new. */
+    collect(paperId: string): Promise<void>
+    /** Open questions to offer when the paper is opened again after a while; empty otherwise. */
+    openQuestions(paperId: string): Promise<LearningOpenQuestion[]>
     dismiss(context: { paperId: string } | { writingId: string }, paperId: string, id: string): Promise<void>
     forget(paperId: string, id: string): Promise<void>
     onChange(listener: () => void): () => void
@@ -620,6 +628,6 @@ export interface FreddieAPI {
 }
 
 export type WritingCommand =
-  | { type: 'insert-citation'; markdown: string; title?: string }
+  | { type: 'insert-citation'; markdown: string; title?: string; block?: boolean }
   | { type: 'reveal-citation'; writingId: string; index: number }
   | { type: 'focus' }

@@ -34,27 +34,34 @@ const blocks = [
 ]
 const reading: LearningQuery = { paperId: ids.current, attachmentId: ids.attachment, pageIndices: [0], blocks }
 
-it('matches distinctive words in the right paragraph and suppresses copies, generic terms and the current page', () => {
+it('matches distinctive words in the right paragraph and suppresses copies, generic terms and the current page', async () => {
   const note = event(passage, { id: 'note', subject: 'note', kind: 'note', text: '复习这个推导。' })
   const index = new LearningEchoIndex([
     event(passage), note, event('Language models are trained on diverse datasets.', { id: 'generic', subject: 'generic' }),
     event('Gradient trajectories escape a saddle in opposing directions.', { id: 'same-page', subject: 'same-page', paperID: ids.current, pageIndex: 0 })
   ])
-  expect(index.match(reading, new Set())).toEqual([expect.objectContaining({ event: note, blockId: 'related' })])
-  expect(index.match({ ...reading, blocks: [{ id: 'copy', text: passage }] }, new Set(['same-page']))).toEqual([])
-  expect(index.match({ ...reading, blocks: [{ id: 'phrase', text: 'Gradient trajectories describe a simulation.' }] }, new Set())).toEqual([])
+  expect(await index.match(reading, new Set())).toEqual([expect.objectContaining({ event: note, blockId: 'related' })])
+  expect(await index.match({ ...reading, blocks: [{ id: 'copy', text: passage }] }, new Set(['same-page']))).toEqual([])
+  expect(await index.match({ ...reading, blocks: [{ id: 'phrase', text: 'Gradient trajectories describe a simulation.' }] }, new Set())).toEqual([])
   expect([...echoTerms('梯度下降可以降低损失函数')].length).toBeGreaterThanOrEqual(2)
 })
 
-it('keeps an existing citation out of writing echoes and preserves the full quoted block', () => {
+it('keeps an existing citation out of writing echoes and preserves the full quoted block', async () => {
   const own = event(passage, { id: 'own', subject: 'own', kind: 'citation', writingID: ids.writing })
-  expect(new LearningEchoIndex([own]).match({ writingId: ids.writing, paragraph: blocks[1].text, citations: [] }, new Set())).toEqual([])
-  expect(new LearningEchoIndex([event(passage)]).match({ writingId: ids.writing, paragraph: blocks[1].text, citations: [passage] }, new Set())).toEqual([])
+  expect(await new LearningEchoIndex([own]).match({ writingId: ids.writing, paragraph: blocks[1].text, fullText: blocks[1].text }, new Set())).toEqual([])
+  // A passage the writing already has anywhere, quoted or not, is not news.
+  expect(await new LearningEchoIndex([event(passage)]).match({ writingId: ids.writing, paragraph: blocks[1].text, fullText: `${blocks[1].text}\n\nAs noted, ${passage}` }, new Set())).toEqual([])
+  expect(await new LearningEchoIndex([event(passage)]).match({ writingId: ids.writing, paragraph: blocks[1].text, fullText: blocks[1].text }, new Set())).toHaveLength(1)
   const markdown = `> ${passage}\n>\n> — [Example](readpaper://paper/${ids.past}?p=2 "${passage.slice(0, 40)}")`
   expect(citationRecords(markdown)).toEqual([{ paperId: ids.past, pageIndex: 1, quotePrefix: passage.slice(0, 40).trim(), passage }])
   expect(citationRecords(`\`\`\`\n${markdown}\n\`\`\``)).toEqual([])
   const writing = 'Curvature changes gradient trajectories.\n\n[A note](https://example.org) and the saddle.'
-  expect(writingEchoFocus(writing, writing.length)).toBe('Curvature changes gradient trajectories.\n\n[A note] and the saddle.')
+  // Native `WritingEchoFocus`: the line at the caret, with the line before it when short.
+  expect(writingEchoFocus(writing, writing.length)).toBe('\n[A note] and the saddle.')
+  const heading = '# Saddle points\nGradient flow slows near a saddle.\n'
+  expect(writingEchoFocus(heading, heading.indexOf('slows'))).toBe(heading)
+  const long = `${'A long first paragraph about curvature and saddles. '.repeat(2)}\nNext.`
+  expect(writingEchoFocus(long, 3)).toBe(long.slice(0, long.indexOf('\n') + 1))
 })
 
 it('combines line records and hides app instructions in the learning log', () => {
@@ -90,17 +97,20 @@ it('remembers dismissals by context and logs deletions without resurrecting coll
   const create = () => new LearningService(store, new AnnotationStore(store), assistant, new WritingStore(store.writingsRoot), () => {})
   const note = await store.createNote(ids.past, { quote: passage, pageIndex: 0 }, 'Read this again.')
   const initial = create()
+  await initial.initialize()
+  await initial.backfilled
   const [echo] = await initial.echoes(reading)
   expect(echo.event.isBackfilled).toBe(true)
   await initial.dismiss(`paper/${ids.current}`, ids.past, echo.event.id)
   const reopened = create()
   expect(await reopened.echoes(reading)).toEqual([])
-  const writing: LearningQuery = { writingId: ids.writing, paragraph: blocks[1].text, citations: [] }
+  const writing: LearningQuery = { writingId: ids.writing, paragraph: blocks[1].text, fullText: blocks[1].text }
   expect(await reopened.echoes(writing)).toHaveLength(1)
   await reopened.forget(ids.past, echo.event.id)
   await reopened.record([noteEvent(note)!])
   expect(await create().echoes(writing)).toEqual([])
   await store.updateNote(note.id, 'Revised notes about curvature.')
+  await create().record([noteEvent(store.database.notes.find((item) => item.id === note.id)!)!])
   const [updated] = await create().echoes(writing)
   expect(updated.event.text).toBe('Revised notes about curvature.')
   const log = await readFile(join(root, 'Learning', 'events', `${ids.past.toUpperCase()}.jsonl`), 'utf8')
@@ -111,32 +121,34 @@ it('remembers dismissals by context and logs deletions without resurrecting coll
   ])
 })
 
-it('retains source names as aliases when concepts merge', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'freddie-recall-'))
+it('collects a paper without a log once, creating an empty log so later events are observed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'freddie-backfill-'))
   roots.push(root)
   const store = new FreddieStore(root)
   await store.initialize()
+  await store.addPaper({ id: ids.current, title: 'Empty', authors: [], categories: [], tags: [], abstract: '', isFavorite: false, createdAt: date, modifiedAt: date }, [])
   const assistant = new AssistantService(store, {} as SecretStore, () => {}, () => (message) => message)
   const service = new LearningService(store, new AnnotationStore(store), assistant, new WritingStore(store.writingsRoot), () => {})
-  await service.record([
-    event('Saddle Point', { kind: 'explanation', id: 'one', subject: 'one' }),
-    event('Stationary Point', { kind: 'question', id: 'two', subject: 'two' })
-  ])
-  expect(await service.recall('saddlepoint')).toEqual([])
-  await service.rename('Saddle Point', 'Stationary Point')
-  expect(await service.recall('At the saddle point')).toEqual([
-    expect.objectContaining({ name: 'Stationary Point', aliases: ['Saddle Point'], events: expect.arrayContaining([expect.objectContaining({ id: 'one' }), expect.objectContaining({ id: 'two' })]) })
-  ])
+  await service.initialize()
+  await service.backfilled
+  const path = join(root, 'Learning', 'events', `${ids.current.toUpperCase()}.jsonl`)
+  expect(await readFile(path, 'utf8')).toBe('')
+  const note = await store.createNote(ids.current, { quote: passage, pageIndex: 0 }, 'A new note.')
+  await service.record([noteEvent(note)!])
+  expect(JSON.parse((await readFile(path, 'utf8')).trim())).toMatchObject({ isBackfilled: false, kind: 'note' })
 })
 
 it('migrates selection actions off and builds a distinct quick gloss prompt', () => {
   expect(migrateDatabase({ schemaVersion: 8, settings: { assistantWebSearch: true } }).database.settings)
-    .toMatchObject({ selectionAutoAction: 'off', assistantWebSearch: true })
+    .toMatchObject({ selectionAutoAction: 'off', assistantWebSearch: true, learningAutoOrganize: true })
+  expect(migrateDatabase({ schemaVersion: 9, settings: { selectionAutoAction: 'gloss' } }).database.settings)
+    .toMatchObject({ selectionAutoAction: 'gloss', learningAutoOrganize: true })
   const [system, input] = assistantMessages({
     paperId: ids.current, requestId: ids.writing, action: 'explain', selectionMode: 'gloss',
     selection: { quote: passage }, conversation: []
   }, 'Paper', 'Simplified Chinese', '', '', [], false)
   expect(system.content).toContain('In plain words')
-  expect(system.content).toContain('at most four short sentences')
+  expect(system.content).toContain('at most four sentences')
+  expect(system.content).toContain('one concrete example or analogy')
   expect(input.content).toContain(passage)
 })

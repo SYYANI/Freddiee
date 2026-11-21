@@ -14,14 +14,13 @@ export function selectionIdentity(selection: NoteSelectionContext): string {
   return JSON.stringify([selection.attachmentId, selection.pageIndex, selection.htmlSelector, quote])
 }
 
-export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, anchor, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation }: {
+export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation }: {
   paperId: string
   selection: NoteSelectionContext
   conversationIdentity?: string
   autoAction?: 'translate' | 'gloss'
   language?: string
   model?: string
-  anchor?: NoteSelectionContext['rect']
   container?: RefObject<HTMLDivElement>
   onConversationSaved?: () => void
   onInteraction: () => void
@@ -50,6 +49,8 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
   const [hasConversation, setHasConversation] = useState(false)
   const [interacted, setInteracted] = useState(false)
   const automaticRequest = useRef<string>()
+  // The quick gloss's card is titled as native Freddie's; a restored conversation is a plain explanation.
+  const [quickGlossShown, setQuickGlossShown] = useState(false)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const requestId = useRef<string>()
   const restoreGeneration = useRef(0)
@@ -69,6 +70,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
     setPendingQuestion(null)
     setRestored(false)
     setHasConversation(false)
+    setQuickGlossShown(false)
     requestId.current = undefined
     const generation = ++restoreGeneration.current
     let cancelled = false
@@ -139,6 +141,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
     setProgress(t('Collecting paper context...'))
     const id = crypto.randomUUID()
     requestId.current = id
+    setQuickGlossShown(quickGloss)
     if (quickGloss) automaticRequest.current = id
     void window.freddie.assistant.run({
       requestId: id,
@@ -174,7 +177,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
   }, [autoAction])
 
   const removeConversation = async (): Promise<void> => {
-    if (!await confirmDestructive(t('Delete Conversation?'), t('This removes the saved conversation and its mark in the reader.'), t('Delete'), t('Cancel'))) return
+    if (!await confirmDestructive(t('Delete this conversation?'), t('The answer and its underline in the paper are removed. This cannot be undone.'), t('Delete'), t('Cancel'))) return
     try {
       await window.freddie.assistant.deleteConversation(paperId, identity)
       setHasConversation(false)
@@ -237,7 +240,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
     }
   }
 
-  const resultTitle = action === 'translate' ? t('Translation') : action === 'explain' ? t('AI Explanation') : t('Ask AI')
+  const resultTitle = action === 'translate' ? t('Translation') : action === 'explain' ? (quickGlossShown ? t('Translation & Explanation') : t('AI Explanation')) : t('Ask AI')
   const tint = action === 'translate' ? 'var(--orange)' : 'var(--accent)'
 
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>, corner: 'tl' | 'tr'): void => {
@@ -262,7 +265,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
   return (
     <>
     {restored && !hasConversation && !interacted && autoAction === 'translate' && language && model && container &&
-      <QuickTranslationBubble paperId={paperId} selection={selection} language={language} model={model} anchor={anchor} container={container} />}
+      <QuickTranslationBubble paperId={paperId} selection={selection} language={language} model={model} container={container} />}
     <div className="selection-assistant" onPointerDown={() => { setInteracted(true); onInteraction() }}>
       {action && (
         <div className="assistant-card assistant-material" style={size ? { width: size.width, height: size.height } : undefined}>
@@ -288,7 +291,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
                 <Icon name="stop.circle.fill" size={15} />
               </button>
             )}
-            {hasConversation && !working && <button type="button" className="plain-icon" title={t('Delete Conversation')} aria-label={t('Delete Conversation')} onClick={() => void removeConversation()}>
+            {hasConversation && !working && <button type="button" className="plain-icon" title={t('Delete This Conversation')} aria-label={t('Delete This Conversation')} onClick={() => void removeConversation()}>
               <Icon name="trash" size={14} />
             </button>}
             <button type="button" className="plain-icon" title={t('Close')} aria-label={t('Close')} onClick={() => { stop(); requestId.current = undefined; setWorking(false); setAction(null); setTurns([]) }}>
@@ -353,7 +356,11 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
           )}
         </div>
       )}
-      {!action && onOpenCitation && <SelectionRecall quote={selection.quote} onOpenCitation={onOpenCitation} />}
+      {!action && !enteringQuestion && onOpenCitation && <SelectionRecall quote={selection.quote} onOpenCitation={(...target) => {
+        // As native `openRecallEntry`: the overlay closes before the passage opens.
+        onDismiss()
+        onOpenCitation(...target)
+      }} />}
       {enteringQuestion ? (
         <div className="assistant-question-field assistant-material">
           <input
@@ -407,7 +414,7 @@ function SourceChips({ sources, onActivate }: { sources: AssistantSource[]; onAc
       <div className="assistant-source-list">
         {shown.map((source, index) => (
           <button key={source.id} type="button" className="source-chip" title={source.excerpt.slice(0, 300)} onClick={() => onActivate(source)}>
-            <Icon name={source.kind === 'external' ? 'globe' : source.pageIndex !== undefined ? 'bookmark' : 'doc.text'} size={11} />
+            <Icon name={source.id.startsWith('learning-') ? 'book.closed' : source.kind === 'external' ? 'globe' : source.pageIndex !== undefined ? 'bookmark' : 'doc.text'} size={11} />
             S{index + 1} · {source.pageIndex !== undefined ? `${t('Page')} ${source.pageIndex + 1}` : source.title.slice(0, 40)}
           </button>
         ))}

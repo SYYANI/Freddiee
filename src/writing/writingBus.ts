@@ -15,10 +15,10 @@ export function dispatchWritingCommand(command: WritingCommand): boolean {
   return false
 }
 
-/** Inserts a citation as its own paragraph when it is a block quote, otherwise inline. */
-export function insertCitationText(markdown: string, insertion: string, at: number): { text: string; cursor: number } {
+/** Inserts a citation as its own paragraph when it is a block quote (or `block` is set), otherwise inline. */
+export function insertCitationText(markdown: string, insertion: string, at: number, block = insertion.startsWith('>')): { text: string; cursor: number } {
   const position = Math.min(Math.max(at, 0), markdown.length)
-  if (!insertion.startsWith('>')) {
+  if (!block) {
     const before = markdown.slice(0, position)
     const spacer = before && !/\s$/.test(before) ? ' ' : ''
     const text = before + spacer + insertion + markdown.slice(position)

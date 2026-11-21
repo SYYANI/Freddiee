@@ -75,7 +75,7 @@ export function WritingEditor({ writingId, initialText, onChange, onCaret, onOpe
       }
       if (command.type !== 'insert-citation') return false
       const current = editor.state.doc.toString()
-      const { text, cursor } = insertCitationText(current, command.markdown, editor.state.selection.main.head)
+      const { text, cursor } = insertCitationText(current, command.markdown, editor.state.selection.main.head, command.block)
       editor.dispatch({ changes: { from: 0, to: current.length, insert: text }, selection: { anchor: cursor }, scrollIntoView: true })
       return true
     })

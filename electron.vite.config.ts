@@ -15,7 +15,8 @@ export default defineConfig({
           index: resolve('electron/main/index.ts'),
           babeldocWorker: resolve('electron/main/babeldocWorker.ts'),
           documentOutlineWorker: resolve('electron/main/documentOutlineWorker.ts'),
-          pdfRasterWorker: resolve('electron/main/pdfRasterWorker.ts')
+          pdfRasterWorker: resolve('electron/main/pdfRasterWorker.ts'),
+          sentenceSimilarityWorker: resolve('electron/main/sentenceSimilarityWorker.ts')
         },
         output: { format: 'cjs', entryFileNames: '[name].cjs' }
       }

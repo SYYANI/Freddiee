@@ -36,11 +36,14 @@ export function showHtmlEchoMarks(frame: HTMLIFrameElement, marks: ReadonlyMap<s
   style.dataset.rpReader = 'true'
   style.textContent = `
     .rp-echo-layer { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; z-index: 9999; pointer-events: none; }
-    .rp-echo-mark { position: absolute; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
-       background: radial-gradient(circle, #0a84ff 0 3px, transparent 3.5px 5.5px, #0a84ff66 6px 7px, transparent 7.5px);
-       opacity: .72; cursor: pointer; pointer-events: auto; }
+    .rp-echo-mark { position: absolute; width: 18px; height: 18px; margin: 0; padding: 0; border: 0;
+       background: transparent; cursor: pointer; pointer-events: auto; opacity: .7;
+       transition: opacity .18s ease, transform .18s ease; -webkit-user-select: none; user-select: none; }
+    .rp-echo-mark::before { content: ''; position: absolute; left: 6px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: rgb(10, 132, 255); }
+    .rp-echo-mark::after { content: ''; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 1px solid rgba(10, 132, 255, .45); }
+    .rp-echo-mark:hover, .rp-echo-mark:focus-visible { opacity: 1; transform: scale(1.18); }
     .rp-echo-mark[data-seen="true"] { opacity: .3; }
-    .rp-echo-mark:hover, .rp-echo-mark:focus-visible { opacity: 1; }
+    .rp-echo-mark[data-seen="true"]:hover { opacity: .8; }
     @media print { .rp-echo-layer { display: none !important; } }`
   const layer = document.createElement('div')
   layer.className = 'rp-echo-layer'

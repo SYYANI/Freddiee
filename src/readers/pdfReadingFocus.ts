@@ -82,3 +82,15 @@ export function pageReadingParagraphs(content: PdfTextContent, page: PDFPageProx
   }
   return pdfParagraphs(lines, pageIndex)
 }
+
+export const echoMarkSize = 18
+
+/** A paragraph's mark, in pixels from the page's left edge: in the margin on the side of
+ * its column (the outer margin for a right-hand column), as native `PDFEchoMarks.markRect`. */
+export function echoMarkLeft(paragraph: Pick<PdfReadingParagraph, 'left' | 'width'>, pageWidth: number, scale: number): number {
+  const isRightColumn = paragraph.width < pageWidth * 0.6 && paragraph.left + paragraph.width / 2 > pageWidth / 2
+  const width = pageWidth * scale
+  let x = isRightColumn ? (paragraph.left + paragraph.width) * scale + 6 : paragraph.left * scale - 6 - echoMarkSize
+  if (x < 2 || x + echoMarkSize > width - 2) x = Math.min(Math.max(2, paragraph.left * scale - echoMarkSize - 2), width - echoMarkSize - 2)
+  return x
+}

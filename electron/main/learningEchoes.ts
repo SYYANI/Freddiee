@@ -1,10 +1,11 @@
 import type { LearningConcept, LearningEcho, LearningEvent, LearningQuery } from '../../shared/learning'
+import { conceptsMentionedIn, normalizedName } from './learningRecords'
+import type { SentenceSimilarity } from './sentenceSimilarity'
 import { cjkStopWords, commonResearchWords, stopWords } from './learningTerms'
 
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' })
 export const compact = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-export const conceptKey = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 function stem(word: string): string {
   if (word.length <= 4 || /[^a-z]/.test(word)) return word
@@ -41,95 +42,137 @@ export function echoTerms(text: string): Map<string, string> {
   return terms
 }
 
-export function mentionsConcept(text: string, concept: Pick<LearningConcept, 'name' | 'aliases'>): boolean {
-  const query = ` ${conceptKey(text)} `
-  return [concept.name, ...concept.aliases].some((name) => {
-    const key = conceptKey(name)
-    return Boolean(key && (cjk.test(key) ? query.includes(key) : query.includes(` ${key} `)))
-  })
-}
-
 const priorities = { highlight: 0, translation: 1, explanation: 2, citation: 3, question: 4, note: 5 }
+export const echoThreshold = 0.4
+const conceptScore = 0.6
+const fullStrengthWeight = 3
+export const echoLimit = 5
+
+/** A past action prepared for matching: its terms, each part's own words, and the quote
+ * without spacing or case, to tell whether it is on screen. */
+interface EchoEntry { event: LearningEvent; terms: Map<string, string>; parts: string[][]; quote: string }
 
 export class LearningEchoIndex {
-  private readonly entries
+  private readonly entries: EchoEntry[]
   private readonly frequency = new Map<string, number>()
 
-  constructor(events: LearningEvent[], private readonly concepts: LearningConcept[] = []) {
+  /** `events` are the latest revisions; `conceptsBySubject` maps a subject to the concepts
+   * its events are evidence of. */
+  constructor(events: LearningEvent[], private readonly concepts: LearningConcept[] = [],
+    private readonly conceptsBySubject: ReadonlyMap<string, ReadonlySet<string>> = new Map()) {
     this.entries = events.flatMap((event) => {
       const parts = [event.quote, event.text].filter((value): value is string => Boolean(value)).map(echoTerms)
-      const terms = new Map(parts.flatMap((part) => [...part]))
+      const terms = new Map<string, string>()
+      for (const part of parts) for (const [key, display] of part) if (!terms.has(key)) terms.set(key, display)
       for (const term of terms.keys()) this.frequency.set(term, (this.frequency.get(term) ?? 0) + 1)
       const quote = compact(event.quote ?? '')
-      return terms.size ? [{ event, terms, parts: parts.map((part) => [...part.keys()].filter((term) => !term.includes(' '))), quote }] : []
+      return terms.size ? [{ event, terms, parts: parts.map((part) => [...part.keys()].filter((term) => !term.includes(' '))).filter((part) => part.length), quote }] : []
     })
   }
 
-  private weight(term: string): number {
-    const count = this.entries.length
-    const words = term.split(' ')
-    const common = words.filter((word) => commonResearchWords.has(word)).length
-    const discount = common === 0 ? 1 : words.length === 1 ? 0.35 : common === 1 ? 0.8 : 0.6
-    return Math.log(1 + count / (this.frequency.get(term) ?? 1)) / Math.log(1 + count) * discount
+  /** How much a term says about a passage, 0…1. */
+  private rawWeight(term: string): number {
+    const count = Math.max(this.entries.length, 1)
+    return Math.log(1 + count / (this.frequency.get(term) ?? 1)) / Math.log(1 + count)
   }
 
-  match(query: LearningQuery, excluded: ReadonlySet<string>): LearningEcho[] {
+  /** Everyday research vocabulary counts for less. */
+  private weight(term: string): number {
+    const words = term.split(' ')
+    const common = words.filter((word) => commonResearchWords.has(word)).length
+    const discount = common === 0 ? 1 : words.length === 1 ? 0.35 : common === 1 && words.length === 2 ? 0.8 : 0.6
+    return this.rawWeight(term) * discount
+  }
+
+  /** The past actions most related to the query, best first, as native
+   * `LearningEchoIndex.echoes`. `similarity` adds at most 0.1 by meaning: it orders near
+   * ties and can lift a borderline match, never an unrelated one. */
+  async match(query: LearningQuery, excluded: ReadonlySet<string>, similarity?: SentenceSimilarity): Promise<LearningEcho[]> {
     const reading = 'paperId' in query
-    const text = reading ? query.blocks.map((block) => block.text).join('\n') : query.paragraph
-    if (!text.trim() || !this.entries.length || (!reading && text.trim().length < 12)) return []
+    const text = (reading ? query.blocks.map((block) => block.text).join('\n') : query.paragraph).trim()
+    if (!text || !this.entries.length || (!reading && Array.from(text).length < 12)) return []
     const terms = echoTerms(text)
     const onScreen = compact(text)
-    const citations = reading ? [] : query.citations.map(compact)
-    const blocks = reading ? query.blocks.map((block) => ({ ...block, terms: echoTerms(block.text) })) : []
-    const mentioned = this.concepts.filter((concept) => mentionsConcept(text, concept))
-    const conceptBySubject = new Map(mentioned.flatMap((concept) => concept.events.map((event) => [event.subject, concept] as const)))
-    const best = new Map<string, LearningEcho & { score: number }>()
-    for (const { event, quote, terms: entryTerms, parts } of this.entries) {
+    const conceptNames = new Map(conceptsMentionedIn(text, this.concepts, 8).map((concept) => [concept.id, concept.name]))
+    const weighted = (term: string): number => this.weight(term) * (term.includes(' ') ? 1.5 : 1)
+    type Candidate = LearningEcho & { score: number; entry: EchoEntry }
+    let candidates: Candidate[] = []
+    for (const entry of this.entries) {
+      const { event, quote, terms: entryTerms, parts } = entry
       if (excluded.has(event.subject)) continue
       if (reading && event.paperID === query.paperId.toUpperCase() && event.pageIndex !== undefined &&
         (!event.attachmentID || event.attachmentID === query.attachmentId.toUpperCase()) && query.pageIndices.includes(event.pageIndex)) continue
-      if (!reading && event.writingID === query.writingId.toUpperCase()) continue
-      if (quote.length >= 12 && (onScreen.includes(quote) || citations.some((citation) => citation.includes(quote)))) continue
+      if (!reading && event.kind === 'citation' && event.writingID === query.writingId.toUpperCase()) continue
+      // Already on screen, or already in the paragraph being written.
+      if (quote.length >= 12 && onScreen.includes(quote)) continue
 
       const shared = [...entryTerms.keys()].filter((term) => terms.has(term))
       const pairs = shared.filter((term) => term.includes(' '))
       const paired = new Set(pairs.flatMap((term) => term.split(' ')))
       const units = [...pairs, ...shared.filter((term) => !term.includes(' ') && !paired.has(term))]
       const sharedSet = new Set(shared)
-      const weight = (term: string): number => this.weight(term) * (term.includes(' ') ? 1.5 : 1)
       let lexical = 0
       if (units.length >= 2) {
         const coverage = Math.max(0, ...parts.map((words) => {
           const total = words.reduce((sum, word) => sum + this.weight(word), 0)
           return total ? words.reduce((sum, word) => sum + (sharedSet.has(word) ? this.weight(word) : 0), 0) / total : 0
         }))
-        lexical = Math.sqrt(coverage) * Math.min(1, units.reduce((sum, term) => sum + weight(term), 0) / 3)
+        lexical = Math.sqrt(coverage) * Math.min(1, units.reduce((sum, term) => sum + weighted(term), 0) / fullStrengthWeight)
       }
-      const concept = conceptBySubject.get(event.subject)
-      const score = Math.max(lexical, concept ? 0.6 : 0)
-      if (score < 0.4) continue
-      const key = quote ? `${event.paperID}/${quote}` : event.subject
-      const previous = best.get(key)
-      if (previous && previous.score + 0.02 * priorities[previous.event.kind] >= score + 0.02 * priorities[event.kind]) continue
+      const conceptName = [...(this.conceptsBySubject.get(event.subject) ?? [])].flatMap((id) => conceptNames.get(id) ?? []).sort()[0]
+      const score = Math.max(lexical, conceptName ? conceptScore : 0)
+      if (score < echoThreshold * 0.75) continue
       const shown: string[] = []
       const covered = new Set<string>()
-      for (const term of shared.sort((a, b) => Number(b.includes(' ')) - Number(a.includes(' ')) || weight(b) - weight(a) || a.localeCompare(b))) {
+      const ordered = [...shared].sort((a, b) => Number(b.includes(' ')) - Number(a.includes(' ')) || this.rawWeight(b) - this.rawWeight(a) || b.localeCompare(a))
+      for (const term of ordered) {
         const words = term.split(' ')
         if (words.some((word) => covered.has(word))) continue
         words.forEach((word) => covered.add(word))
         shown.push(entryTerms.get(term) ?? term)
         if (shown.length === 3) break
       }
+      candidates.push({ event, score, sharedTerms: shown, conceptName, entry })
+    }
+
+    if (similarity && candidates.length) {
+      const meanings = await similarity(Array.from(text).slice(0, 1_200).join(''),
+        candidates.map(({ event }) => [event.quote, event.text].filter(Boolean).join(' '))).catch(() => [])
+      candidates = candidates.map((candidate, index) => {
+        const meaning = meanings[index]
+        return meaning === undefined ? candidate : { ...candidate, score: candidate.score + 0.1 * Math.min(Math.max(meaning, 0), 1) }
+      })
+    }
+
+    // One card per passage: within a few points the reader's own words win.
+    const best = new Map<string, Candidate>()
+    const rank = (candidate: Candidate): number => candidate.score + 0.02 * priorities[candidate.event.kind]
+    for (const candidate of candidates) {
+      if (candidate.score < echoThreshold) continue
+      const key = candidate.entry.quote ? `${candidate.event.paperID}\n${candidate.entry.quote}` : candidate.event.subject
+      const current = best.get(key)
+      if (current && rank(current) >= rank(candidate)) continue
+      best.set(key, candidate)
+    }
+    let found = [...best.values()].sort((a, b) => b.score - a.score || b.event.occurredAt.localeCompare(a.event.occurredAt))
+    if (reading) {
+      found = found.slice(0, echoLimit)
+    } else {
+      // A passage the writing already quotes elsewhere is not news.
+      const writing = compact(query.fullText)
+      found = found.slice(0, 8).filter(({ entry }) => entry.quote.length < 12 || !writing.includes(entry.quote)).slice(0, echoLimit)
+    }
+    // The paragraph sharing most of its words, or naming its concept, gets the mark.
+    const blocks = reading ? query.blocks.map((block) => ({ ...block, terms: echoTerms(block.text), name: normalizedName(block.text) })) : []
+    return found.map(({ event, score, sharedTerms, conceptName, entry }) => {
       let blockId: string | undefined
       let highest = 0
       for (const block of blocks) {
-        const strength = [...entryTerms.keys()].reduce((sum, term) => sum + (block.terms.has(term) ? weight(term) : 0), 0)
-          + (concept && mentionsConcept(block.text, concept) ? 3 : 0)
+        const strength = [...entry.terms.keys()].reduce((sum, term) => sum + (block.terms.has(term) ? weighted(term) : 0), 0)
+          + (conceptName && block.name.includes(normalizedName(conceptName)) ? fullStrengthWeight : 0)
         if (strength > highest) { highest = strength; blockId = block.id }
       }
-      best.set(key, { event, score, sharedTerms: shown, conceptName: concept?.name, blockId })
-    }
-    return [...best.values()].sort((a, b) => b.score - a.score || b.event.occurredAt.localeCompare(a.event.occurredAt)).slice(0, 5)
-      .map(({ event, sharedTerms, conceptName, blockId }) => ({ event, sharedTerms, conceptName, blockId }))
+      return { event, score, sharedTerms, conceptName, blockId }
+    })
   }
 }

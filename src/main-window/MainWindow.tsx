@@ -1,11 +1,12 @@
 import type { LearningEvent } from '../../shared/learning'
-import { useLearningEchoes } from '../learning/useLearningEchoes'
+import { useReadingEchoes } from '../learning/useLearningEchoes'
 import { EchoesPane } from '../learning/Echoes'
-import type { ReadingFocus } from '../readers/readingFocus'
+import { eventCitation, paperLabel } from '../learning/preview'
+import { readingFocusStore } from '../learning/stores'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ImportProgress, InspectorMode, NativeLibraryImportEvent, NativeLibraryImportResult, Note, NoteNavigationRequest, NoteSelectionContext, Paper } from '../../shared/types'
 import { emptyFilter, filterGrouping, groupLibrary, isFilterActive, matchesFilter, orderedPaperIds, resolveItemTypes, type LibraryFilter } from '../../shared/library'
-import { citationFromSelection, citationLabel, escapeInlineMarkdown, inlineCitationMarkdown, parseCitation, quoteCitationMarkdown } from '../../shared/writing'
+import { citationFromSelection, citationLabel, conceptMarkdown, escapeInlineMarkdown, inlineCitationMarkdown, parseCitation, quoteCitationMarkdown } from '../../shared/writing'
 import { normalizeArxivIdentifier, arxivQueryId } from '../../shared/identifiers'
 import { useApp } from '../app/context'
 import { alertError, confirmDestructive, errorText, messageBox } from '../app/native'
@@ -61,7 +62,6 @@ export function MainWindow(): JSX.Element {
   const [adding, setAdding] = useState(false)
   const [folderPrompt, setFolderPrompt] = useState<FolderPrompt | null>(null)
   const [filter, setFilter] = useState<LibraryFilter>(emptyFilter)
-  const [readingFocus, setReadingFocus] = useState<ReadingFocus | null>(null)
   const [seenEchoes, setSeenEchoes] = useState<Set<string>>(() => new Set())
   const [acknowledgedEchoes, setAcknowledgedEchoes] = useState<Set<string>>(() => new Set())
   const openEchoes = useCallback((subjects: string[]) => {
@@ -84,11 +84,39 @@ export function MainWindow(): JSX.Element {
   const itemTypes = useMemo(() => resolveItemTypes(papers, snapshot.attachments, snapshot.itemTypeAssignments), [papers, snapshot.attachments, snapshot.itemTypeAssignments])
   const grouping = useMemo(() => groupLibrary(papers, snapshot.folders, snapshot.memberships), [papers, snapshot.folders, snapshot.memberships])
   const selectedPaper: Paper | undefined = papers.find((paper) => paper.id === selectedId) ?? papers[0]
-  const echoes = useLearningEchoes(readingFocus?.paperId === selectedPaper?.id ? readingFocus : null)
+  const readingEchoes = useReadingEchoes(selectedPaper?.id)
+  const echoes = useMemo(() => readingEchoes?.echoes ?? [], [readingEchoes])
   const showingEchoes = !settings.inspectorCollapsed && settings.inspectorMode === 'learning'
   useEffect(() => {
     if (showingEchoes && echoes.length) setAcknowledgedEchoes((seen) => new Set([...seen, ...echoes.map((echo) => echo.event.subject)]))
   }, [showingEchoes, echoes])
+
+  // Learning events are collected, and organized when enough are new, at natural pauses:
+  // leaving a paper, the window losing focus, and opening the Echoes tab.
+  const collectLearning = useCallback((paperId?: string) => {
+    if (paperId) void window.freddie.learning.collect(paperId).catch(() => {})
+  }, [])
+  useEffect(() => {
+    const paperId = selectedPaper?.id
+    const blur = (): void => collectLearning(paperId)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('blur', blur)
+      collectLearning(paperId)
+    }
+  }, [selectedPaper?.id, collectLearning])
+  // While Echoes is open, what was just recorded is collected too, so the organizer catches up.
+  useEffect(() => {
+    if (!showingEchoes) return
+    const paperId = selectedPaper?.id
+    collectLearning(paperId)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const unsubscribe = window.freddie.learning.onChange(() => {
+      clearTimeout(timer)
+      timer = setTimeout(() => collectLearning(paperId), 1_000)
+    })
+    return () => { unsubscribe(); clearTimeout(timer) }
+  }, [showingEchoes, selectedPaper?.id, collectLearning])
 
 
   const visibleGrouping = useMemo(() => {
@@ -114,7 +142,7 @@ export function MainWindow(): JSX.Element {
   const select = useCallback((paperId?: string) => {
     setSelectedId(paperId)
     setSelection(null)
-    setReadingFocus(null)
+    readingFocusStore.set(null)
     setFocusedNoteId(null)
     setSidenoteFocusId(null)
     void window.freddie.library.selectPaper(paperId)
@@ -255,6 +283,37 @@ export function MainWindow(): JSX.Element {
     }
   }
 
+  /** From the Echoes tab, as native `quoteEchoInWriting`: quotes the passage in the open
+   * writing, then shows the writing (focusing the editor when its window is open). */
+  const quoteEchoInWriting = async (event: LearningEvent): Promise<void> => {
+    const paper = papers.find((item) => item.id.toUpperCase() === event.paperID)
+    if (!paper || !event.quote) {
+      await alertError(t('Unable to Quote in Writing'), t('The cited paper is no longer in your library.'), t('OK'))
+      return
+    }
+    await insertInWriting(quoteCitationMarkdown(event.quote, paperLabel(paper, event.pageIndex), eventCitation(event)), false)
+  }
+
+  /** Inserts a block in the current writing (a new one when there is none) and shows it. */
+  const insertInWriting = async (markdown: string, block: boolean): Promise<void> => {
+    try {
+      const writing = snapshot.writings.find((item) => item.id === settings.currentWritingId) ?? snapshot.writings[0] ?? await window.freddie.writings.create('', false)
+      if (await window.freddie.writings.isWindowOpen()) {
+        await window.freddie.writings.sendCommand({ type: 'insert-citation', markdown, block })
+        await window.freddie.writings.sendCommand({ type: 'focus' })
+        return
+      }
+      // Saved before the writing is shown, so a pane that mounts now loads the new text.
+      if (!dispatchWritingCommand({ type: 'insert-citation', markdown, block })) {
+        const current = await window.freddie.writings.load(writing.id)
+        await window.freddie.writings.save(writing.id, insertCitationText(current, markdown, current.length, block).text)
+      }
+      await showWritingPane()
+    } catch (error) {
+      await alertError(t('Unable to Update Writing'), errorText(error), t('OK'))
+    }
+  }
+
   const quoteEcho = (event: LearningEvent): void => {
     const paper = papers.find((item) => item.id.toUpperCase() === event.paperID)
     if (!paper || !event.quote) return
@@ -262,6 +321,13 @@ export function MainWindow(): JSX.Element {
       attachmentId: event.attachmentID?.toLowerCase(), pageIndex: event.pageIndex,
       htmlSelector: event.htmlSelector, quote: event.quote
     }, false, paper)
+  }
+
+  /** Starts a paragraph about a concept: its name and the passage it came from, in the
+   * reader's current writing (a new one when there is none). No model text is inserted. */
+  const writeAboutConcept = async (name: string, event: LearningEvent): Promise<void> => {
+    const paper = papers.find((item) => item.id.toUpperCase() === event.paperID)
+    await insertInWriting(conceptMarkdown(name, event.quote, paper ? { label: paperLabel(paper, event.pageIndex), citation: eventCitation(event) } : undefined), true)
   }
 
   const openCitation = (destination: string, title?: string, quote?: string): void => {
@@ -272,6 +338,8 @@ export function MainWindow(): JSX.Element {
       return
     }
     if (selectedPaper?.id !== citation.paperId) select(citation.paperId)
+    // A citation of the paper alone opens it where the reader left off.
+    if (!citation.attachmentId && citation.pageIndex === undefined && !citation.htmlSelector && !quote && !citation.quotePrefix) return
     setNavigation({ id: crypto.randomUUID(), paperId: citation.paperId, attachmentId: citation.attachmentId, pageIndex: citation.pageIndex, htmlSelector: citation.htmlSelector, quote: quote ?? citation.quotePrefix })
   }
 
@@ -287,7 +355,7 @@ export function MainWindow(): JSX.Element {
     if (command.type !== 'insert-citation' || dispatchWritingCommand(command)) return
     const writing = snapshot.writings.find((item) => item.id === settings.currentWritingId) ?? snapshot.writings[0]
     if (!writing) return
-    void window.freddie.writings.load(writing.id).then((current) => window.freddie.writings.save(writing.id, insertCitationText(current, command.markdown, current.length).text))
+    void window.freddie.writings.load(writing.id).then((current) => window.freddie.writings.save(writing.id, insertCitationText(current, command.markdown, current.length, command.block).text))
   }), [snapshot.writings, settings.currentWritingId])
 
   // MARK: arXiv links in papers
@@ -459,8 +527,8 @@ export function MainWindow(): JSX.Element {
           onToggleInspector={() => setInspectorCollapsed(inspectorOpen)}
           selection={selection}
           onSelection={setSelection}
-          onReadingFocus={setReadingFocus}
-          echoAttachmentId={readingFocus?.attachmentId}
+          onReadingFocus={readingFocusStore.set}
+          echoAttachmentId={readingEchoes?.attachmentId}
           echoes={echoes}
           seenEchoes={seenEchoes}
           onEchoesOpened={openEchoes}
@@ -490,8 +558,8 @@ export function MainWindow(): JSX.Element {
         mode={settings.inspectorMode}
         onMode={setInspectorMode}
         hasNewEchoes={!showingEchoes && echoes.some((echo) => !acknowledgedEchoes.has(echo.event.subject))}
-        learning={selectedPaper ? <EchoesPane echoes={echoes} seen={seenEchoes} context={{ paperId: selectedPaper.id }}
-          onOpened={openEchoes} onOpenCitation={openCitation} onQuote={quoteEcho} /> : null}
+        learning={selectedPaper ? <EchoesPane echoes={echoes} seen={seenEchoes} paperId={selectedPaper.id}
+          onOpened={openEchoes} onOpenCitation={openCitation} onQuote={(event) => void quoteEchoInWriting(event)} onWriteAbout={(name, event) => void writeAboutConcept(name, event)} /> : null}
         selection={selection}
         focusedNoteId={inspectorOpen ? focusedNoteId : null}
         onFocusHandled={() => setFocusedNoteId(null)}

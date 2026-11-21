@@ -99,6 +99,15 @@ export function quoteCitationMarkdown(quote: string, label: string, citation: Pa
   return `> ${body}\n>\n> — ${inlineCitationMarkdown(label, citation)}`
 }
 
+/** “Write About It”: the concept's name in bold, then the passage it came from quoted with
+ * its citation, as native `PaperCitation.conceptMarkdown`. No model text is inserted. */
+export function conceptMarkdown(name: string, quote: string | undefined, source?: { label: string; citation: PaperCitation }): string {
+  const heading = `**${escapeInlineMarkdown(normalizeSpace(name))}**`
+  if (!source) return heading
+  const passage = quote?.trim()
+  return passage ? `${heading}\n\n${quoteCitationMarkdown(passage, source.label, source.citation)}` : `${heading} (${inlineCitationMarkdown(source.label, source.citation)})`
+}
+
 const containsCJK = (value: string): boolean => /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]/.test(value)
 
 function familyName(author: string): string {

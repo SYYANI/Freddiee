@@ -314,9 +314,20 @@ function ReaderTab(): JSX.Element {
           <MenuPicker label={t('Reading Assistant Model')} value={settings.assistantModelId ?? ''} onChange={(value) => save({ assistantModelId: value || undefined })} options={[{ value: '', title: t('Use HTML Model') }, ...choices]} />
         </FormRow>
         <FormRow label={t('Allow external search for the reading assistant')} help={t("Uses the selected model's server-side web search (Responses API or Anthropic Messages API).")}>
-          <Switch label={t('Translate on Selection')} checked={settings.selectionAutoAction === 'translate'} onChange={(value) => save({ selectionAutoAction: value ? 'translate' : 'off' })} />
-          <Switch label={t('Translate and Explain on Selection')} checked={settings.selectionAutoAction === 'gloss'} onChange={(value) => save({ selectionAutoAction: value ? 'gloss' : 'off' })} />
           <Switch label={t('Allow external search for the reading assistant')} checked={settings.assistantWebSearch} onChange={(value) => save({ assistantWebSearch: value })} />
+        </FormRow>
+        {/* The two switches exclude each other: both answer the same selection. */}
+        <FormRow label={t('Show a translation next to text when I select it')} help={t('Shortly after you select text, show its translation next to it. Nothing is saved.')}>
+          <Switch label={t('Show a translation next to text when I select it')} checked={settings.selectionAutoAction === 'translate'} onChange={(value) => save({ selectionAutoAction: value ? 'translate' : 'off' })} />
+        </FormRow>
+        <FormRow label={t('Translate and explain text when I select it in a PDF')} help={t('Shortly after you select a passage in the source PDF, show its translation and a plain-language explanation.')}>
+          <Switch label={t('Translate and explain text when I select it in a PDF')} checked={settings.selectionAutoAction === 'gloss'} onChange={(value) => save({ selectionAutoAction: value ? 'gloss' : 'off' })} />
+        </FormRow>
+        <FormRow label={<InfoLabel title={t('Learning Record Model')} message={t("Organizing a learning record sends the passages you highlighted, your notes, and your questions with their answers to this model. The paper's full text is not sent.")} />}>
+          <MenuPicker label={t('Learning Record Model')} value={settings.learningModelId ?? ''} onChange={(value) => save({ learningModelId: value || undefined })} options={[{ value: '', title: t('Use Reading Assistant Model') }, ...choices]} />
+        </FormRow>
+        <FormRow label={t('Organize learning records automatically')} help={t('Learning records are organized after you leave a paper, switch away from Freddie or open Echoes, once there are a few new events.')}>
+          <Switch label={t('Organize learning records automatically')} checked={settings.learningAutoOrganize} onChange={(value) => save({ learningAutoOrganize: value })} />
         </FormRow>
       </FormSection>
     </div>
