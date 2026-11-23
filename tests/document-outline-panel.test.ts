@@ -36,7 +36,10 @@ describe('outline panel interactions', () => {
     expect(document.activeElement).toBe(input)
     await key(input, 'ArrowDown'); await key(input, 'Enter')
     expect(navigate.mock.lastCall?.[0].id).toBe('1')
-    expect(close).toHaveBeenCalledOnce()
+    expect(close).not.toHaveBeenCalled()
+    await click(container.querySelector('[data-outline-id="2"] .outline-destination')!)
+    expect(navigate.mock.lastCall?.[0].id).toBe('2')
+    expect(close).not.toHaveBeenCalled()
     await click(container.querySelector('[aria-label="Pin Contents"]')!)
     expect(pin).toHaveBeenCalledOnce()
     await act(async () => root.render(createElement(DocumentOutlinePanel, { ...props, pinned: true })))
@@ -44,9 +47,9 @@ describe('outline panel interactions', () => {
     expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(1)
     await key(input, 'Enter')
     expect(navigate.mock.lastCall?.[0].id).toBe('2')
-    expect(close).toHaveBeenCalledOnce()
+    expect(close).not.toHaveBeenCalled()
     await key(input, 'Escape')
-    expect(close).toHaveBeenCalledTimes(2)
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it('preserves manual expansion and keyboard selection while translations stream', async () => {

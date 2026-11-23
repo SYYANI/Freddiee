@@ -50,7 +50,6 @@ export function DocumentOutlinePanel(props: {
   const navigate = (entry?: DocumentOutlineEntry): void => {
     if (!entry || (entry.pageIndex === undefined && !entry.anchor)) return
     props.onNavigate(entry)
-    if (!props.pinned) props.onClose()
   }
   const organize = async (): Promise<void> => {
     const choice = await messageBox({ type: 'question', message: t('Organize with AI…'),
