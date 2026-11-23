@@ -707,18 +707,14 @@ export class TranslationService {
       ? Math.min(Math.max(progress.stageCompleted, 0), progress.stageTotal)
       : progress.stageCompleted
     const stageMessage = this.translator()(babelDocStageStatusKey(progress.stage))
-    const summary = progress.stageTotal > 0
+    const message = progress.stageTotal > 0
       ? `${stageMessage} ${stageCompleted}/${progress.stageTotal}`
       : stageMessage
     this.emit({
       paperId, kind: 'babeldoc', type: 'progress_update', stage,
-      // Match read-paper: the capsule is driven by the whole-pipeline percentage,
-      // while its label keeps the useful count for the current stage. Using the
-      // stage fraction here makes the bar jump back to zero on every stage change.
       completed: overallProgress, total: 100,
-      summary,
-      stageProgress, overallProgress,
-      message: summary
+      summary: `${Math.round(overallProgress)}%`,
+      stageProgress, overallProgress, message
     })
     if (progress.stage === 'backend' && progress.stageCompleted >= progress.stageTotal) {
       this.emit({ paperId, kind: 'babeldoc', type: 'progress_end', stage })
