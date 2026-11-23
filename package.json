@@ -124,8 +124,11 @@
         "babeldoc/"
       ],
       "files": [
+        "package.json",
         "!node_modules/onnxruntime-node/bin/napi-v6/win32/**",
-        "!node_modules/onnxruntime-node/bin/napi-v6/linux/**"
+        "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+        "!**/node_modules/@napi-rs/canvas-{linux,win32,android,freebsd}-*/**",
+        "!**/node_modules/@koromix/koffi-{linux,win32,freebsd,openbsd}-*/**"
       ]
     },
     "win": {
@@ -134,8 +137,11 @@
         "nsis"
       ],
       "files": [
+        "package.json",
         "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
-        "!node_modules/onnxruntime-node/bin/napi-v6/linux/**"
+        "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+        "!**/node_modules/@napi-rs/canvas-{darwin,linux,android,freebsd}-*/**",
+        "!**/node_modules/@koromix/koffi-{darwin,linux,freebsd,openbsd}-*/**"
       ]
     },
     "linux": {
@@ -147,8 +153,11 @@
         "deb"
       ],
       "files": [
+        "package.json",
         "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
-        "!node_modules/onnxruntime-node/bin/napi-v6/win32/**"
+        "!node_modules/onnxruntime-node/bin/napi-v6/win32/**",
+        "!**/node_modules/@napi-rs/canvas-{darwin,win32,android,freebsd}-*/**",
+        "!**/node_modules/@koromix/koffi-{darwin,win32,freebsd,openbsd}-*/**"
       ]
     },
     "nsis": {
