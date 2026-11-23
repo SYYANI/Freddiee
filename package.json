@@ -18,6 +18,7 @@
     "sync:latex": "node scripts/sync-latex-trans.mjs",
     "sync:babeldoc": "node scripts/sync-babeldoc.mjs",
     "build:babeldoc-wasm": "node scripts/build-babeldoc-wasm.mjs",
+    "clean:release": "node -e \"require('node:fs').rmSync('release', { recursive: true, force: true })\"",
     "package": "node scripts/verify-babeldoc-runtime.mjs && npm run build && electron-builder",
     "package:mac": "node scripts/verify-babeldoc-runtime.mjs && npm run build && electron-builder --mac",
     "package:mac:arm64": "node scripts/verify-babeldoc-runtime.mjs && node scripts/install-native-targets.mjs darwin arm64 && npm run build && electron-builder --mac --arm64",

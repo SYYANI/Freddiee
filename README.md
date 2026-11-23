@@ -47,6 +47,8 @@ npm run build
 
 Package the current platform with `npm run package`, or use `package:mac`, `package:win`, or `package:linux` on the corresponding host. Local macOS packages are ad-hoc signed and not notarized; release CI can replace this with a Developer ID identity and notarization credentials.
 
+Run `npm run clean:release` to delete the generated `release/` directory and all packages in it.
+
 ## Data and credentials
 
 Freddie keeps its library below the platform application-data directory in `Freddie/`:
