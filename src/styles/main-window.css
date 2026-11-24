@@ -465,6 +465,7 @@ html[data-platform="linux"] .reader-toolbar {
   flex: none;
 }
 
+/* The PDF zoom buttons are opt-in from Settings, so they stay visible on narrow readers. */
 @container reader-toolbar (max-width: 860px) {
   .window-title,
   .reader-view-tools {

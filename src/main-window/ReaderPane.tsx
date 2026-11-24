@@ -904,7 +904,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
                 </ToolbarGroup>
               ) : null}
               {readerMode !== 'html' && settings.showPDFZoomControls ? (
-                <ToolbarGroup className="reader-view-tools">
+                <ToolbarGroup className="reader-zoom-tools">
                   <IconButton icon="minus" size={18} label={t('Zoom Out')} onMouseEnter={() => setZoomPreview(true)} onMouseLeave={() => setZoomPreview(false)} onClick={() => (readerMode === 'bilingualPDF' ? dualRef.current?.active() : pdfRef.current)?.zoomOut()} />
                   <IconButton icon="plus" size={18} label={t('Zoom In')} onMouseEnter={() => setZoomPreview(true)} onMouseLeave={() => setZoomPreview(false)} onClick={() => (readerMode === 'bilingualPDF' ? dualRef.current?.active() : pdfRef.current)?.zoomIn()} />
                 </ToolbarGroup>
