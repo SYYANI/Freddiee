@@ -6,6 +6,7 @@ import { readingFocusStore } from '../learning/stores'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ImportProgress, InspectorMode, NativeLibraryImportEvent, NativeLibraryImportResult, Note, NoteNavigationRequest, NoteSelectionContext, Paper } from '../../shared/types'
 import { emptyFilter, filterGrouping, groupLibrary, isFilterActive, matchesFilter, orderedPaperIds, resolveItemTypes, type LibraryFilter } from '../../shared/library'
+import { initialPaperSelection } from '../../shared/home'
 import { citationFromSelection, citationLabel, conceptMarkdown, escapeInlineMarkdown, inlineCitationMarkdown, parseCitation, quoteCitationMarkdown } from '../../shared/writing'
 import { normalizeArxivIdentifier, arxivQueryId } from '../../shared/identifiers'
 import { useApp } from '../app/context'
@@ -53,9 +54,14 @@ interface NativeLibraryImportState {
 }
 
 export function MainWindow(): JSX.Element {
-  const { snapshot, t } = useApp()
+  const { snapshot, reload, t } = useApp()
   const settings = snapshot.settings
-  const [selectedId, setSelectedId] = useState<string | undefined>(() => settings.lastOpenedPaperId)
+  const papers = snapshot.papers
+  const [selectedId, setSelectedId] = useState<string | undefined>(() =>
+    initialPaperSelection(settings.openAtLaunch, settings.lastOpenedPaperId, papers)
+  )
+  const pendingCitation = useRef<NoteNavigationRequest | null>(null)
+  const previousPaperIds = useRef<Set<string>>(new Set(papers.map((paper) => paper.id)))
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(() => storedWidth('freddie.sidebarWidth', 260, 240, 340))
   const [inspectorWidth, setInspectorWidth] = useState(() => storedWidth('freddie.inspectorWidth', 340, 280, 640))
@@ -80,13 +86,12 @@ export function MainWindow(): JSX.Element {
   const [nativeImport, setNativeImport] = useState<NativeLibraryImportState | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>()
 
-  const papers = snapshot.papers
   const itemTypes = useMemo(() => resolveItemTypes(papers, snapshot.attachments, snapshot.itemTypeAssignments), [papers, snapshot.attachments, snapshot.itemTypeAssignments])
   const grouping = useMemo(() => groupLibrary(papers, snapshot.folders, snapshot.memberships), [papers, snapshot.folders, snapshot.memberships])
-  const selectedPaper: Paper | undefined = papers.find((paper) => paper.id === selectedId) ?? papers[0]
+  const selectedPaper: Paper | undefined = selectedId ? papers.find((paper) => paper.id === selectedId) : undefined
   const readingEchoes = useReadingEchoes(selectedPaper?.id)
   const echoes = useMemo(() => readingEchoes?.echoes ?? [], [readingEchoes])
-  const showingEchoes = !settings.inspectorCollapsed && settings.inspectorMode === 'learning'
+  const showingEchoes = Boolean(selectedPaper) && !settings.inspectorCollapsed && settings.inspectorMode === 'learning'
   useEffect(() => {
     if (showingEchoes && echoes.length) setAcknowledgedEchoes((seen) => new Set([...seen, ...echoes.map((echo) => echo.event.subject)]))
   }, [showingEchoes, echoes])
@@ -145,12 +150,20 @@ export function MainWindow(): JSX.Element {
     readingFocusStore.set(null)
     setFocusedNoteId(null)
     setSidenoteFocusId(null)
-    void window.freddie.library.selectPaper(paperId)
+    if (paperId) void window.freddie.library.selectPaper(paperId)
   }, [])
 
   useEffect(() => {
-    if (selectedId && !papers.some((paper) => paper.id === selectedId)) setSelectedId(papers[0]?.id)
-  }, [papers.map((paper) => paper.id).join('|')])
+    const pending = pendingCitation.current
+    if (pending?.paperId && papers.some((paper) => paper.id === pending.paperId)) {
+      pendingCitation.current = null
+      select(pending.paperId)
+      setNavigation(pending)
+    } else if (selectedId && previousPaperIds.current.has(selectedId) && !papers.some((paper) => paper.id === selectedId)) {
+      setSelectedId(papers[0]?.id)
+    }
+    previousPaperIds.current = new Set(papers.map((paper) => paper.id))
+  }, [papers.map((paper) => paper.id).join('|'), selectedId, select])
 
   useEffect(() => {
     window.freddie.shell.setWindowTitle(selectedPaper ? `${selectedPaper.title} — Freddie` : 'Freddie')
@@ -159,7 +172,7 @@ export function MainWindow(): JSX.Element {
   // Arrow keys move through the library in display order.
   useEffect(() => {
     const keyDown = (event: KeyboardEvent): void => {
-      const target = event.target as HTMLElement | null
+      const target = event.target instanceof Element ? event.target : null
       if (!target?.closest('.sidebar-list') || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
       event.preventDefault()
       const index = visibleIds.indexOf(selectedPaper?.id ?? '')
@@ -344,11 +357,16 @@ export function MainWindow(): JSX.Element {
   }
 
   useEffect(() => window.freddie.shell.onOpenCitation((request) => {
-    if (request.paperId && papers.some((paper) => paper.id === request.paperId)) {
+    if (!request.paperId) return
+    if (papers.some((paper) => paper.id === request.paperId)) {
+      pendingCitation.current = null
       if (selectedPaper?.id !== request.paperId) select(request.paperId)
       setNavigation({ ...request, id: crypto.randomUUID() })
+      return
     }
-  }), [papers, selectedPaper?.id])
+    pendingCitation.current = { ...request, id: crypto.randomUUID() }
+    void reload()
+  }), [papers, selectedPaper?.id, select, reload])
 
   // Commands for the writing that arrive while no editor is mounted here.
   useEffect(() => window.freddie.writings.onCommand((command) => {
@@ -412,14 +430,26 @@ export function MainWindow(): JSX.Element {
   // MARK: Menu commands
 
   useEffect(() => window.freddie.shell.onMenuAction((action) => {
+    if (action === 'go-home') select(undefined)
     if (action === 'add-paper') setAdding(true)
     if (action === 'new-folder' && papers.length) setFolderPrompt({ kind: 'create' })
     if (action === 'new-writing') void window.freddie.writings.create('', true)
     if (action === 'find') setFindToken((value) => value + 1)
-    if (action === 'toggle-inspector') setInspectorCollapsed(!settings.inspectorCollapsed)
+    if (action === 'toggle-inspector' && selectedPaper) setInspectorCollapsed(!settings.inspectorCollapsed)
     if (action === 'toggle-sidebar') setSidebarOpen((value) => !value)
     if (action === 'quote-in-writing' && selection) void quoteInWriting(selection, false)
-  }), [papers.length, settings.inspectorCollapsed, selection, selectedPaper?.id, snapshot.writings])
+  }), [papers.length, settings.inspectorCollapsed, selection, selectedPaper, snapshot.writings, select])
+
+  useEffect(() => {
+    const keyDown = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'h') {
+        event.preventDefault()
+        select(undefined)
+      }
+    }
+    window.addEventListener('keydown', keyDown)
+    return () => window.removeEventListener('keydown', keyDown)
+  }, [select])
 
   // MARK: Dropping PDFs
 
@@ -484,7 +514,7 @@ export function MainWindow(): JSX.Element {
     window.addEventListener('pointerup', stop)
   }
 
-  const inspectorOpen = !settings.inspectorCollapsed
+  const inspectorOpen = Boolean(selectedPaper) && !settings.inspectorCollapsed
   const style = {
     '--sidebar-width': `${sidebarWidth}px`,
     '--inspector-width': `${inspectorWidth}px`
@@ -521,6 +551,7 @@ export function MainWindow(): JSX.Element {
       <main className="reader-column">
         <ReaderPane
           paper={selectedPaper}
+          onSelectPaper={(paperId) => select(paperId)}
           attachments={attachments}
           notes={notes}
           inspectorCollapsed={!inspectorOpen}

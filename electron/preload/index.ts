@@ -98,6 +98,7 @@ const api: FreddieAPI = {
     renameConcept: (conceptId, name) => invoke('learning:rename-concept', conceptId, name),
     collect: (paperId) => invoke('learning:collect', paperId),
     openQuestions: (paperId) => invoke('learning:open-questions', paperId),
+    latestOpenQuestion: (paperIds) => invoke('learning:latest-open-question', paperIds),
     dismiss: (context, paperId, id) => invoke('learning:dismiss', context, paperId, id),
     forget: (paperId, id) => invoke('learning:forget', paperId, id),
     onChange: (listener) => subscribe('learning:changed', listener)

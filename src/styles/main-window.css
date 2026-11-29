@@ -209,6 +209,41 @@ html[data-appearance="paper"] .sidebar {
   height: var(--toolbar-height);
 }
 
+.sidebar-nav {
+  flex: none;
+  padding: 0 14px 6px;
+}
+
+.sidebar-home-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 0.12s;
+}
+
+.sidebar-home-row:hover {
+  background: var(--fill);
+}
+
+.sidebar-home-row.selected {
+  background: var(--selection-gray);
+}
+
+.sidebar-home-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .sidebar-list {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -494,6 +529,10 @@ html[data-platform="linux"] .reader-toolbar {
   min-height: 0;
   margin-top: var(--toolbar-height);
   border-top: 0.5px solid var(--separator);
+}
+
+.reader-pane.is-home .reader-body {
+  border-top-color: transparent;
 }
 
 .pane-header {

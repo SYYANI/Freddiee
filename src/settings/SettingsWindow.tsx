@@ -138,6 +138,14 @@ function GeneralTab(): JSX.Element {
             options={[{ value: 'system', title: t('Follow System') }, { value: 'en', title: 'English' }, { value: 'zh-Hans', title: '简体中文' }]}
           />
         </FormRow>
+        <FormRow label={t('Open at Launch')}>
+          <MenuPicker
+            label={t('Open at Launch')}
+            value={settings.openAtLaunch ?? 'home'}
+            onChange={(value) => save({ openAtLaunch: value })}
+            options={[{ value: 'home', title: t('Home') }, { value: 'lastOpenedPaper', title: t('Last Opened Paper') }]}
+          />
+        </FormRow>
       </FormSection>
 
       <FormSection title={t('Translation')}>

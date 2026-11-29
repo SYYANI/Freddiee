@@ -18,7 +18,7 @@ import type {
 import { defaultDigestTemplate } from '../../shared/digest'
 import { atomicWriteFile } from './files'
 
-export const schemaVersion = 10
+export const schemaVersion = 11
 
 type StoredProvider = Omit<ProviderProfile, 'apiKeyConfigured' | 'isBuiltIn'>
 
@@ -81,6 +81,7 @@ export const builtInProviders: BuiltInProvider[] = [
 
 export const defaultSettings = (): AppSettings => ({
   appLanguage: 'system',
+  openAtLaunch: 'home',
   targetLanguage: 'zh-CN',
   htmlTranslationConcurrency: 4,
   pdfTranslationBatchSize: 10,
@@ -594,8 +595,10 @@ interface MigrationResult {
 export function migrateDatabase(value: Record<string, unknown>): MigrationResult {
   const version = typeof value.schemaVersion === 'number' ? value.schemaVersion : 1
   if (version > schemaVersion) throw new Error(`library.json was written by a newer Freddie (schema ${version}).`)
+  // Schema 11 adds the Home entry launch destination, defaulting to Home.
+  if (version === 11) return { database: normalizeDatabase(value as Partial<Database>), legacyWritings: [] }
   // Schema 10 adds the learning record model and automatic organizing, on as in native Freddie.
-  if (version === 10) return { database: normalizeDatabase(value as Partial<Database>), legacyWritings: [] }
+  if (version === 10) return migrateV10(value as Partial<Database>)
   // Schema 9 enables the mutually exclusive selection actions, off for existing libraries.
   if (version === 9) return migrateV9(value as Partial<Database>)
   if (version === 8) return migrateV8(value as Partial<Database>)
@@ -633,11 +636,22 @@ function normalizeDatabase(value: Partial<Database>): Database {
   }
 }
 
+function migrateV10(value: Partial<Database>): MigrationResult {
+  const openAtLaunch = value.settings?.openAtLaunch === 'lastOpenedPaper' ? 'lastOpenedPaper' : 'home'
+  return {
+    database: normalizeDatabase({
+      ...value,
+      settings: { ...defaultSettings(), ...value.settings, openAtLaunch }
+    }),
+    legacyWritings: []
+  }
+}
+
 function migrateV9(value: Partial<Database>): MigrationResult {
-  return { database: normalizeDatabase({
+  return migrateV10({
     ...value,
     settings: { ...defaultSettings(), ...value.settings, learningAutoOrganize: true }
-  }), legacyWritings: [] }
+  })
 }
 
 function migrateV8(value: Partial<Database>): MigrationResult {

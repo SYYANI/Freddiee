@@ -93,6 +93,14 @@ describe('FreddieStore', () => {
 })
 
 describe('migrateDatabase', () => {
+  it('defaults openAtLaunch to home when migrating schema 10 and keeps explicit preferences', () => {
+    const { database } = migrateDatabase({ schemaVersion: 10, settings: { htmlFontSize: 18 } })
+    expect(database.schemaVersion).toBe(schemaVersion)
+    expect(database.settings.openAtLaunch).toBe('home')
+    expect(database.settings.htmlFontSize).toBe(18)
+    expect(migrateDatabase({ schemaVersion: 10, settings: { openAtLaunch: 'lastOpenedPaper' } }).database.settings.openAtLaunch).toBe('lastOpenedPaper')
+  })
+
   it('keeps figure text untranslated when migrating schema 7', () => {
     const { database } = migrateDatabase({ schemaVersion: 7, settings: { htmlFontSize: 19, babelDocSemanticHintsEnabled: false } })
     expect(database.schemaVersion).toBe(schemaVersion)

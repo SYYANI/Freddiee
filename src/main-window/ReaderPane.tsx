@@ -21,6 +21,7 @@ import { TranslationCapsule, type CapsulePhase } from '../overlays/TranslationCa
 import { SelectionAssistant, selectionIdentity } from '../overlays/SelectionAssistant'
 import { quickTranslationEligible } from '../overlays/quickTranslation'
 import { HtmlSidenotes } from './HtmlSidenotes'
+import { HomePane } from './HomePane'
 import { translationMenuEntries } from './translationMenu'
 import { DocumentOutlinePanel } from '../readers/DocumentOutlinePanel'
 import { useDocumentOutline } from '../readers/useDocumentOutline'
@@ -51,6 +52,7 @@ const annotationColors: Array<{ id: string; title: string; color: string }> = [
 
 export interface ReaderPaneProps {
   paper?: Paper
+  onSelectPaper?: (paperId: string) => void
   attachments: Attachment[]
   notes: Note[]
   inspectorCollapsed: boolean
@@ -730,16 +732,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   const content = (): JSX.Element => {
     if (!paper) {
-      return (
-        <div className="empty-reader">
-          <Icon name={props.libraryEmpty ? 'doc.badge.plus' : 'doc.text'} size={40} weight={1.2} className="tertiary" />
-          <div className="empty-reader-text">
-            <h2>{props.libraryEmpty ? t('Add Your First Paper') : t('No Paper Selected')}</h2>
-            <p>{props.libraryEmpty ? t('Import from an arXiv ID or a web page URL, or drop a PDF here.') : t('Select a paper in the library, or add another one.')}</p>
-          </div>
-          <Button glass prominent={props.libraryEmpty} large onClick={props.onAddPaper}><Icon name="plus" size={15} /> {t('Add Paper')}</Button>
-        </div>
-      )
+      return <HomePane onSelectPaper={props.onSelectPaper ?? (() => {})} onOpenCitation={props.onOpenCitation} />
     }
     if (readerMode === 'html') {
       if (!html) return <UnavailableView icon="doc.text" title={t('No HTML available')} description={t('Import an arXiv paper or web page with HTML content to read it here.')} />
@@ -876,11 +869,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const titleBarTitle = 'Freddie'
 
   return (
-    <div className={`reader-pane appearance-${appearance}`}>
+    <div className={`reader-pane appearance-${appearance} ${paper ? '' : 'is-home'}`}>
       <div className="reader-toolbar drag-region">
         <div className="window-title">{titleBarTitle}</div>
-        <div className="toolbar-trailing no-drag">
-          {paper && (
+        {paper && (
+          <div className="toolbar-trailing no-drag">
             <div className="reader-controls">
               {html && (pdf || translated) && <SegmentedPicker
                 label={t('Reader')}
@@ -929,11 +922,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
                 <IconButton icon="square.and.arrow.up" size={18} label={exportingPDF ? t('Exporting PDF…') : t('Share Paper')} onClick={(event) => void showShareMenu(event.currentTarget)} />
               </ToolbarGroup>
             </div>
-          )}
-          <ToolbarGroup className="reader-inspector-toggle circle">
-            <IconButton icon="sidebar.trailing" size={19} label={props.inspectorCollapsed ? t('Show Inspector') : t('Hide Inspector')} onClick={props.onToggleInspector} />
-          </ToolbarGroup>
-        </div>
+            <ToolbarGroup className="reader-inspector-toggle circle">
+              <IconButton icon="sidebar.trailing" size={19} label={props.inspectorCollapsed ? t('Show Inspector') : t('Hide Inspector')} onClick={props.onToggleInspector} />
+            </ToolbarGroup>
+          </div>
+        )}
       </div>
 
       <div className="reader-body">
@@ -978,7 +971,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
             <Button small onClick={() => setRegionEditing(false)}>{t('Done')}</Button>
           </div>
         )}
-        {!isWorking && statusMessage && (
+        {paper && !isWorking && statusMessage && (
           <div className="status-row">
             <span className={`status-message ${run?.logPath || run?.needsSetup || run?.outputLimitModelId || /error|错误|failed|失败|无法|Unable/i.test(statusMessage) ? 'error' : ''}`}>{statusMessage}</span>
             <span className="spacer" />

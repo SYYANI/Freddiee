@@ -18,7 +18,7 @@ import { Icon } from '../ui/Icon'
 const paperDragType = 'application/x-freddie-paper'
 
 export interface SidebarActions {
-  onSelect: (paperId: string) => void
+  onSelect: (paperId?: string) => void
   onDeletePaper: (paper: Paper) => void
   onNewFolder: (paperId?: string) => void
   onRenameFolder: (folderId: string, name: string) => void
@@ -105,6 +105,17 @@ export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, se
   return (
     <aside className="sidebar" aria-label={t('Library')}>
       <div className="sidebar-toolbar drag-region" />
+      <div className="sidebar-nav">
+        <button
+          type="button"
+          className={`sidebar-home-row ${!selectedPaper ? 'selected' : ''}`}
+          aria-current={!selectedPaper ? 'page' : undefined}
+          onClick={() => actions.onSelect(undefined)}
+        >
+          <Icon name="house" size={15} weight={1.8} />
+          <span>{t('Home')}</span>
+        </button>
+      </div>
       {papers.length === 0 ? (
         <div className="sidebar-empty">{t('No papers yet')}</div>
       ) : active && visibleCount === 0 ? (

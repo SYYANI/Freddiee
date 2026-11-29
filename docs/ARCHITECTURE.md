@@ -7,7 +7,7 @@ React renderer (sandboxed, one per window: main, Settings, Writing, About)
   │ named, typed operations through the preload bridge
   ▼
 Electron main process
-  ├─ FreddieStore        library.json (schema 10), monotonic migrations, atomic writes
+  ├─ FreddieStore        library.json (schema 11), monotonic migrations, atomic writes
   ├─ SecretStore         per-provider API keys encrypted with safeStorage
   ├─ PaperImporter       arXiv / web page / local PDF ingestion with staged progress
   ├─ localizer           Readability extraction, sanitizing, resource localization
@@ -57,7 +57,7 @@ The windows match native Freddie's scenes. Each is the same renderer bundle open
 
 ## Persistence
 
-`library.json` is intentionally portable and inspectable. Writes are serialized through one queue and replace the file through a flushed temporary file and a rename. `schemaVersion` is monotonic; `migrateDatabase` brings schemas 1–2 (file names on papers, one provider in settings, writings inside the database) through the later reader-control migrations, schema 6 (bundled BabelDOC page range, rendering mode, QPS and thinking mode), schema 7 (the opt-in arXiv LaTeX translation route), schema 8 (optional figure text translation), schema 9 (automatic selection actions), and schema 10 (learning record model and automatic organizing). It refuses a newer schema. Large documents, translation caches, annotations, and assistant conversations live beside each paper so the metadata file stays small. Imports run in `store.batch` and write once.
+`library.json` is intentionally portable and inspectable. Writes are serialized through one queue and replace the file through a flushed temporary file and a rename. `schemaVersion` is monotonic; `migrateDatabase` brings schemas 1–2 (file names on papers, one provider in settings, writings inside the database) through the later reader-control migrations, schema 6 (bundled BabelDOC page range, rendering mode, QPS and thinking mode), schema 7 (the opt-in arXiv LaTeX translation route), schema 8 (optional figure text translation), schema 9 (automatic selection actions), schema 10 (learning record model and automatic organizing), and schema 11 (`openAtLaunch` Home launch destination). It refuses a newer schema. Large documents, translation caches, annotations, and assistant conversations live beside each paper so the metadata file stays small. Imports run in `store.batch` and write once.
 
 ## Library sync
 

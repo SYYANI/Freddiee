@@ -1,10 +1,13 @@
 import type { LearningEcho, LearningOpenQuestion, LearningQuery, LearningRecall } from './learning'
+import type { HomeOpenQuestion } from './home'
 // Domain and IPC contracts shared by the main process, preload bridge, and renderer.
 // The shapes mirror the native Freddie SwiftData models so both apps describe a
 // library the same way.
 
 import type { DocumentOutlineCache, DocumentOutlineSource } from './outline'
 import type { SyncAppliedChange, SyncConflictChoice, SyncStatus } from './sync'
+
+export type LaunchDestination = 'home' | 'lastOpenedPaper'
 
 export type AttachmentKind = 'pdf' | 'html' | 'translatedPDF' | 'resource'
 export type AttachmentSource =
@@ -141,6 +144,7 @@ export interface ModelProfile {
 
 export interface AppSettings {
   appLanguage: AppLanguage
+  openAtLaunch: LaunchDestination
   targetLanguage: TargetLanguageCode
   htmlTranslationConcurrency: number
   pdfTranslationBatchSize: number
@@ -457,6 +461,7 @@ export interface LatexToolchainStatus {
 }
 
 export type MenuAction =
+  | 'go-home'
   | 'add-paper'
   | 'settings'
   | 'about'
@@ -554,6 +559,8 @@ export interface FreddieAPI {
     collect(paperId: string): Promise<void>
     /** Open questions to offer when the paper is opened again after a while; empty otherwise. */
     openQuestions(paperId: string): Promise<LearningOpenQuestion[]>
+    /** Read-only lookup of the newest unresolved question across candidate papers, without marking any opened. */
+    latestOpenQuestion(paperIds: string[]): Promise<HomeOpenQuestion | null>
     dismiss(context: { paperId: string } | { writingId: string }, paperId: string, id: string): Promise<void>
     forget(paperId: string, id: string): Promise<void>
     onChange(listener: () => void): () => void

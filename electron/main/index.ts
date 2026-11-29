@@ -102,6 +102,11 @@ let translator: Translator = createTranslator('en')
 let htmlTranslatedPaperIds: string[] = []
 let hasNativeLibrary = false
 let nativeImportRunning = false
+let mainWindowSnapshotReady = false
+let pendingCitationURL: string | undefined
+
+const initialStartupLink = process.argv.slice(1).find((argument) => /^(readpaper|freddie-general):\/\//i.test(argument))
+if (initialStartupLink) pendingCitationURL = readpaperLink(initialStartupLink)
 
 const windows: { main?: Window; settings?: Window; writing?: Window; about?: Window } = {}
 
@@ -320,6 +325,7 @@ function hardenWindow(window: Window): void {
 }
 
 function createMainWindow(): void {
+  mainWindowSnapshotReady = false
   const route: WindowRoute = { kind: 'main' }
   const window = new BrowserWindow({ width: 1220, height: 780, minWidth: 1040, minHeight: 640, title: 'Freddie', ...baseWindowOptions(route, 'sidebar') })
   windows.main = window
@@ -328,6 +334,7 @@ function createMainWindow(): void {
   hardenWindow(window)
   window.on('closed', () => {
     windows.main = undefined
+    mainWindowSnapshotReady = false
   })
   loadRoute(window, route)
 }
@@ -525,7 +532,18 @@ async function testCompletion(baseURL: string, apiStyle: ProviderProfile['apiSty
 
 function registerIpc(): void {
   // Library
-  handle('library:snapshot', () => snapshot())
+  handle('library:snapshot', async (event) => {
+    const result = await snapshot()
+    if (windows.main && event.sender === windows.main.webContents && !mainWindowSnapshotReady) {
+      mainWindowSnapshotReady = true
+      if (pendingCitationURL) {
+        const queued = pendingCitationURL
+        pendingCitationURL = undefined
+        setTimeout(() => openCitationLink(queued), 40)
+      }
+    }
+    return result
+  })
   handle('library:import', async (event, request: ImportRequest) => {
     try {
       if (request.type === 'arxiv') {
@@ -589,7 +607,10 @@ function registerIpc(): void {
     const detected = resolveItemTypes(database.papers, database.attachments, []).detectedType(requireUUID(paperId))
     return store.setItemType(paperId, itemType, detected)
   })
-  handle('library:select', (_event, id?: string) => store.saveSettings({ lastOpenedPaperId: id && isUUID(id) ? id : undefined }))
+  handle('library:select', (_event, id?: string) => {
+    if (id === undefined || id === null) return
+    return store.saveSettings({ lastOpenedPaperId: requireUUID(id) })
+  })
   handle('library:save-reading-state', (_event, state: Omit<ReadingState, 'modifiedAt'>) => store.saveReadingState({
     paperId: requireUUID(state.paperId),
     attachmentId: isUUID(state.attachmentId) ? state.attachmentId : undefined,
@@ -827,6 +848,8 @@ function registerIpc(): void {
     if (store.database.papers.some((paper) => paper.id === id)) recordLearning(learning.collect(id))
   })
   handle('learning:open-questions', (_event, paperId: string) => learning.openQuestions(requireUUID(paperId)))
+  handle('learning:latest-open-question', (_event, paperIds: string[]) =>
+    learning.latestOpenQuestion(Array.isArray(paperIds) ? paperIds.filter(isUUID).slice(0, 10) : []))
   handle('learning:dismiss', (_event, context: { paperId: string } | { writingId: string }, paperId: string, id: string) => {
     const key = 'paperId' in context ? `paper/${requireUUID(context.paperId).toUpperCase()}` : `writing/${requireUUID(context.writingId).toUpperCase()}`
     return learning.dismiss(key, requireUUID(paperId), String(id).slice(0, 500))
@@ -1067,6 +1090,7 @@ function sanitizeSettings(patch: Partial<AppSettings>): Partial<AppSettings> {
   const optionalUUID = (value: unknown): boolean => value === undefined || value === null || isUUID(value)
   const integerIn = (min: number, max: number) => (value: unknown): boolean => Number.isInteger(value) && (value as number) >= min && (value as number) <= max
   assign('appLanguage', (value) => ['system', 'en', 'zh-Hans'].includes(value as string))
+  assign('openAtLaunch', (value) => value === 'home' || value === 'lastOpenedPaper')
   assign('targetLanguage', (value) => ['EN', 'zh-CN'].includes(value as string))
   assign('htmlTranslationConcurrency', integerIn(1, 16))
   assign('pdfTranslationBatchSize', integerIn(1, 50))
@@ -1317,6 +1341,8 @@ function createMenu(): void {
     {
       label: t('View'),
       submenu: [
+        { label: t('Go to Home'), accelerator: 'CmdOrCtrl+Shift+H', click: () => sendMenu('go-home') },
+        { type: 'separator' },
         { label: t('Show Inspector'), accelerator: 'CmdOrCtrl+Alt+I', click: () => sendMenu('toggle-inspector') },
         { label: t('Show Sidebar'), accelerator: 'CmdOrCtrl+Alt+S', click: () => sendMenu('toggle-sidebar') },
         { type: 'separator' },
@@ -1359,17 +1385,22 @@ app.on('open-url', (event, url) => {
 })
 
 app.on('second-instance', (_event, argv) => {
-  const link = argv.find((argument) => argument.toLowerCase().startsWith('readpaper://'))
-  if (link) openCitationLink(link)
+  const link = argv.find((argument) => /^(readpaper|freddie-general):\/\//i.test(argument))
+  if (link) openCitationLink(readpaperLink(link))
   else if (windows.main && !windows.main.isDestroyed()) showWindow(windows.main)
 })
 
 function openCitationLink(url: string): void {
-  const citation = parseCitation(url)
-  if (citation && windows.main && !windows.main.isDestroyed()) {
+  const normalized = readpaperLink(url)
+  const citation = parseCitation(normalized)
+  if (!citation) return
+  if (windows.main && !windows.main.isDestroyed() && mainWindowSnapshotReady) {
     windows.main.webContents.send('shell:open-citation', { id: `${Date.now()}`, ...citation, quote: citation.quotePrefix })
     showWindow(windows.main)
+    return
   }
+  pendingCitationURL = normalized
+  if (app.isReady() && (!windows.main || windows.main.isDestroyed()) && store) createMainWindow()
 }
 
 function showWindow(window: Window): void {

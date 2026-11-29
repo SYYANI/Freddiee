@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { appendFile, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LearningEcho, LearningEvent, LearningOpenQuestion, LearningQuery, LearningRecall, PaperLearningRecord } from '../../shared/learning'
+import { selectLatestOpenQuestion, type HomeOpenQuestion } from '../../shared/home'
 import type { AssistantConversation, AssistantSource, Note, PdfAnnotationRecord, WritingMetadata } from '../../shared/types'
 import type { Translator } from '../../shared/i18n'
 import { atomicWriteFile } from './files'
@@ -437,6 +438,20 @@ export class LearningService {
     await this.initialize()
     const record = this.records.get(paperID)
     return record ? openQuestions(record, logEvents(this.logs.get(paperID)?.lines ?? [])) : []
+  }
+
+  /** Read-only lookup for Home: returns the newest unresolved question across `paperIds` without marking any paper opened. */
+  async latestOpenQuestion(paperIds: string[]): Promise<HomeOpenQuestion | null> {
+    if (!paperIds.length) return null
+    await this.initialize()
+    return selectLatestOpenQuestion(
+      paperIds.slice(0, 10).flatMap((paperId) => {
+        const paperID = paperId.toUpperCase()
+        const record = this.records.get(paperID)
+        if (!record) return []
+        return [{ paperId: paperId.toLowerCase(), record, events: logEvents(this.logs.get(paperID)?.lines ?? []) }]
+      })
+    )
   }
 
   /** Builds the paper's organized record from events it has not seen. Returns how many entries were applied. */
