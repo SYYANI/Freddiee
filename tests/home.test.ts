@@ -15,11 +15,20 @@ import { WritingStore } from '../electron/main/writings'
 import {
   buildContinueReading,
   buildRecentlyAdded,
+  canContinueItemTranslation,
+  cardHandContains,
+  cardHandPlacement,
   classifyHomeInput,
+  continueReadFraction,
+  continueTranslatedFraction,
   hasUsableTranslationRoute,
   homeDismissedSetupNoticeKey,
+  homeHandLimit,
+  homeResumeEntryLimit,
   initialPaperSelection,
   resolveLaunchDestination,
+  resumeFromSentenceStart,
+  resumeSnippetFromBlocks,
   searchHome,
   selectLatestOpenQuestion,
   writingExcerpt
@@ -56,6 +65,7 @@ vi.mock('../src/readers/HtmlView', () => ({ HtmlView: () => createElement('div',
 
 import { HomePane } from '../src/main-window/HomePane'
 import { MainWindow } from '../src/main-window/MainWindow'
+import { ReadingResumeStore } from '../src/main-window/readingResumeStore'
 
 const roots: string[] = []
 
@@ -453,6 +463,11 @@ describe('shared/home pure domain logic', () => {
       ['Continue Reading', [], 'Continue Reading', '继续阅读'],
       ['Recently Added', [], 'Recently Added', '最近添加'],
       ['Page %lld', [8], 'Page 8', '读到第 8 页'],
+      ['Page %1$lld of %2$lld', [8, 15], 'Page 8 of 15', '第 8 / 15 页'],
+      ['%lld pages translated', [10], '10 pages translated', '已译 10 页'],
+      ['%lld%% read', [45], '45% read', '已读 45%'],
+      ['Fully translated', [], 'Fully translated', '已全部翻译'],
+      ['Continue Translation', [], 'Continue Translation', '继续翻译'],
       ['Page %1$lld · %2$@', [8, zh('Bilingual PDF')], 'Page 8 · 双语 PDF', '读到第 8 页 · 双语 PDF'],
       ['Translated through p. %lld', [10], 'Translated through p. 10', '已译前 10 页'],
       ['Bilingual PDF', [], 'Bilingual PDF', '双语 PDF'],
@@ -478,6 +493,102 @@ describe('shared/home pure domain logic', () => {
       expect(homePaneSource).not.toContain(word)
       expect(homeDomainSource).not.toContain(word)
     }
+  })
+
+  it('computes card hand geometry, rotated hit-testing, resume snippets, and openedAt ordering', () => {
+    const place = (index: number, isSelected = false, isHovered = false) =>
+      cardHandPlacement({
+        index,
+        count: 5,
+        spacing: 40,
+        degreesPerCard: 8,
+        arc: 7,
+        lift: 30,
+        hoverLift: 12,
+        isSelected,
+        isHovered
+      })
+
+    expect(place(2).rotationDegrees).toBe(0)
+    expect(place(0).rotationDegrees).toBe(-place(4).rotationDegrees)
+    expect(place(0).offsetX).toBe(-80)
+    expect(place(0).offsetY).toBe(place(4).offsetY)
+    expect(place(1).zIndex).toBeLessThan(place(3).zIndex)
+    expect(place(1, true).offsetY).toBe(place(1).offsetY - 30)
+    expect(place(1, true).zIndex).toBeGreaterThan(place(4, false, true).zIndex)
+
+    const card = { width: 100, height: 140 }
+    const hand = { width: 300, height: 200 }
+    const anchor = { x: 0.5, y: 1.3 }
+    expect(cardHandContains({ offsetX: 40, offsetY: -10 }, { x: 145, y: 25 }, card, hand, 0, anchor)).toBe(true)
+    expect(cardHandContains({ offsetX: 40, offsetY: -10 }, { x: 135, y: 25 }, card, hand, 0, anchor)).toBe(false)
+
+    const pivotX = 150
+    const pivotY = 30 + 1.3 * 140
+    const angle = (15 * Math.PI) / 180
+    const dx = 195 - pivotX
+    const dy = 35 - pivotY
+    const turnedTopRight = {
+      x: dx * Math.cos(angle) - dy * Math.sin(angle) + pivotX,
+      y: dx * Math.sin(angle) + dy * Math.cos(angle) + pivotY
+    }
+    expect(turnedTopRight.x).toBeGreaterThan(200)
+    expect(cardHandContains({ offsetX: 0, offsetY: 0 }, turnedTopRight, card, hand, 15, anchor)).toBe(true)
+    expect(cardHandContains({ offsetX: 0, offsetY: 0 }, { x: 102, y: 33 }, card, hand, 15, anchor)).toBe(false)
+
+    expect(
+      resumeSnippetFromBlocks([
+        { text: 'on AdamW, where weight decay is decoupled. Next we evaluate scaling behavior across model sizes from 125M to 13B parameters.' }
+      ])
+    ).toBe('Next we evaluate scaling behavior across model sizes from 125M to 13B parameters.')
+    expect(resumeFromSentenceStart('on AdamW alone.')).toBe('…on AdamW alone.')
+
+    const memory = new Map<string, string>()
+    const fakeStorage = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => { memory.set(key, value) }
+    }
+    const store = new ReadingResumeStore(fakeStorage, 'test.resume')
+    for (let index = 0; index < homeResumeEntryLimit + 3; index += 1) {
+      store.noteFocus(
+        {
+          paperId: `paper-${index}`,
+          attachmentId: 'att',
+          pageIndices: [0],
+          blocks: [{ id: 'p0-0', text: `Paragraph number ${index} with enough characters to serve as a clean resume passage.` }]
+        },
+        new Date(index * 1000).toISOString()
+      )
+    }
+    store.flush()
+    const reloaded = new ReadingResumeStore(fakeStorage, 'test.resume')
+    expect(reloaded.text('paper-0')).toBeUndefined()
+    expect(reloaded.text(`paper-${homeResumeEntryLimit + 2}`)).toContain(`Paragraph number ${homeResumeEntryLimit + 2}`)
+
+    const p1 = makePaper(paperIds.one)
+    const p2 = makePaper(paperIds.two)
+    const items = buildContinueReading({
+      papers: [p1, p2],
+      readingStates: [
+        makeState(p1.id, { pageIndex: 2, modifiedAt: '2026-10-01T00:00:00.000Z' }),
+        makeState(p2.id, { readerMode: 'html', scrollRatio: 0.4, modifiedAt: '2026-10-05T00:00:00.000Z' })
+      ],
+      attachments: [
+        makeAttachment('a1', p1.id, { kind: 'pdf' }),
+        makeAttachment('a1-tr', p1.id, { kind: 'translatedPDF', source: 'babeldoc', translatedLastPage: 5 }),
+        makeAttachment('a2', p2.id, { kind: 'html', source: 'webPage' })
+      ],
+      htmlTranslatedPaperIds: [p2.id],
+      openedAt: { [p1.id]: '2026-10-09T00:00:00.000Z' },
+      limit: homeHandLimit
+    })
+    expect(items.map((item) => item.paper.id)).toEqual([p1.id, p2.id])
+    expect(continueReadFraction(items[0], 10)).toBeCloseTo(0.3)
+    expect(continueTranslatedFraction(items[0], 10)).toBeCloseTo(0.5)
+    expect(canContinueItemTranslation(items[0], 10)).toBe(true)
+    expect(canContinueItemTranslation(items[0], 5)).toBe(false)
+    expect(continueReadFraction(items[1])).toBeCloseTo(0.4)
+    expect(continueTranslatedFraction(items[1])).toBe(1)
   })
 })
 
@@ -631,19 +742,33 @@ describe('HomePane and MainWindow integration', () => {
 
   it('renders Continue Reading, Recently Added, Writing excerpt, Setup Notice, Open Question card, and omnibar intents', async () => {
     const selected: string[] = []
+    const continued: string[] = []
     const citations: Array<[string, string | undefined]> = []
+
+    mockSnapshot.readingStates.push(
+      makeState(paperIds.two, { readerMode: 'html', scrollRatio: 0.5, modifiedAt: '2026-10-06T00:00:00.000Z' })
+    )
+    mockSnapshot.papers.push(
+      makePaper(paperIds.four, { title: 'Fresh Web Clip', createdAt: '2026-10-08T00:00:00.000Z', modifiedAt: '2026-10-08T00:00:00.000Z' })
+    )
+    mockSnapshot.attachments.push(
+      makeAttachment('att-4', paperIds.four, { kind: 'html', source: 'webPage', filename: 'paper.html' })
+    )
 
     await act(async () => {
       root.render(createElement(HomePane, {
         onSelectPaper: (id) => selected.push(id),
+        onContinueTranslation: (id) => continued.push(id),
         onOpenCitation: (destination, _title, quote) => citations.push([destination, quote])
       }))
     })
     await act(async () => { await Promise.resolve() })
 
     expect(container.textContent).toContain('Continue Reading')
-    expect(container.textContent).toContain('Page 8 · Bilingual PDF')
-    expect(container.textContent).toContain('Translated through p. 10')
+    expect(container.querySelectorAll('.home-hand-card')).toHaveLength(2)
+    expect(container.querySelectorAll('.home-page-tick')).toHaveLength(15)
+    expect(container.textContent).toContain('Page 8 of 15 · 10 pages translated')
+    expect(container.textContent).toContain('Continue Translation')
     expect(container.textContent).toContain('Recently Added')
     expect(container.textContent).toContain('Web page')
     expect(container.textContent).toContain('Empirical scaling laws govern compute-optimal training.')
@@ -651,6 +776,23 @@ describe('HomePane and MainWindow integration', () => {
     expect(container.textContent).toContain('How do attention heads specialize across layers?')
     expect(container.textContent).toContain('From “Attention Is All You Need” · p. 4')
     expect(container.querySelector('.progress-bar')).toBeNull()
+
+    // Keyboard navigation on the fanned hand selects the older card on the left, then back to the right.
+    const handFan = container.querySelector<HTMLDivElement>('.home-hand-fan')!
+    await act(async () => {
+      handFan.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    })
+    expect(container.querySelector('.home-hand-detail-title')?.textContent).toBe('Distill Circuits')
+    expect(container.textContent).toContain('50% read')
+    await act(async () => {
+      handFan.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    expect(container.querySelector('.home-hand-detail-title')?.textContent).toBe('Attention Is All You Need')
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.home-hand-continue-btn')!.click()
+    })
+    expect(continued).toEqual([paperIds.one])
 
     // Dismissing the translation setup notice persists to localStorage.
     expect(container.querySelector('.home-setup-notice')).not.toBeNull()

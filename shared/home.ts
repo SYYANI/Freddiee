@@ -8,6 +8,10 @@ export type { LaunchDestination }
 
 export const defaultLaunchDestination: LaunchDestination = 'home'
 export const homeDismissedSetupNoticeKey = 'freddie.home.dismissedSetupNotice'
+export const homeResumeSnippetsKey = 'freddie.home.resumeSnippets'
+export const homeHandLimit = 6
+export const homeResumeEntryLimit = 40
+export const homeResumeSnippetLimit = 280
 
 export function resolveLaunchDestination(value: unknown): LaunchDestination {
   return value === 'lastOpenedPaper' ? 'lastOpenedPaper' : 'home'
@@ -99,10 +103,20 @@ export interface HomeContinueReadingItem {
   pageIndex: number
   /** 1-based page number (`pageIndex + 1`). */
   pageNumber: number
+  scrollRatio: number
+  pdfAttachment?: Attachment
   translatedLastPage?: number
   hasTranslatedPDF: boolean
+  canContinuePDFTranslation: boolean
   hasHTMLTranslation: boolean
   lastReadAt: string
+}
+
+export interface CardHandPlacement {
+  rotationDegrees: number
+  offsetX: number
+  offsetY: number
+  zIndex: number
 }
 
 export interface HomeRecentPaperItem {
@@ -139,14 +153,17 @@ export function inferPaperSourceKind(
 
 function buildContinueItem(
   paper: Paper,
-  state: Pick<ReadingState, 'readerMode' | 'pageIndex' | 'modifiedAt'> | undefined,
+  state: Pick<ReadingState, 'readerMode' | 'pageIndex' | 'scrollRatio' | 'modifiedAt'> | undefined,
   paperAttachments: Attachment[],
-  hasHTMLTranslation: boolean
+  hasHTMLTranslation: boolean,
+  lastReadAtOverride?: string
 ): HomeContinueReadingItem {
   const hasHTML = Boolean(firstAttachment(paperAttachments, 'html'))
-  const hasPDF = Boolean(firstAttachment(paperAttachments, 'pdf'))
+  const pdfAttachment = firstAttachment(paperAttachments, 'pdf')
+  const hasPDF = Boolean(pdfAttachment)
   const translated = latestAttachment(paperAttachments, 'translatedPDF')
   const hasTranslatedPDF = Boolean(translated)
+  const canContinuePDFTranslation = Boolean(translated && (translated.source === 'babeldoc' || translated.source === 'scanRebuild'))
 
   let readerMode: ReaderMode
   if (state) {
@@ -165,11 +182,38 @@ function buildContinueItem(
     readerMode,
     pageIndex,
     pageNumber: pageIndex + 1,
+    scrollRatio: state?.scrollRatio ?? 0,
+    pdfAttachment,
     translatedLastPage: translated?.translatedLastPage,
     hasTranslatedPDF,
+    canContinuePDFTranslation,
     hasHTMLTranslation,
-    lastReadAt: state?.modifiedAt ?? paper.modifiedAt
+    lastReadAt: lastReadAtOverride ?? state?.modifiedAt ?? paper.modifiedAt
   }
+}
+
+export function continueReadFraction(item: HomeContinueReadingItem, pageCount?: number): number | undefined {
+  if (item.readerMode === 'html') {
+    return Math.min(Math.max(item.scrollRatio, 0), 1)
+  }
+  if (pageCount === undefined || pageCount <= 0) return undefined
+  return Math.min((item.pageIndex + 1) / pageCount, 1)
+}
+
+export function continueTranslatedFraction(item: HomeContinueReadingItem, pageCount?: number): number | undefined {
+  if (item.readerMode === 'html') {
+    return item.hasHTMLTranslation ? 1 : 0
+  }
+  if (!item.hasTranslatedPDF) return 0
+  if (item.translatedLastPage === undefined) return 1
+  if (pageCount === undefined || pageCount <= 0) return undefined
+  return Math.min(item.translatedLastPage / pageCount, 1)
+}
+
+export function canContinueItemTranslation(item: HomeContinueReadingItem, pageCount?: number): boolean {
+  if (!item.hasTranslatedPDF || !item.canContinuePDFTranslation) return false
+  if (item.translatedLastPage === undefined || pageCount === undefined || pageCount <= 0) return false
+  return item.translatedLastPage < pageCount
 }
 
 export function buildContinueReading(input: {
@@ -178,6 +222,7 @@ export function buildContinueReading(input: {
   attachments: Attachment[]
   htmlTranslatedPaperIds: Iterable<string>
   lastOpenedPaperId?: string
+  openedAt?: Readonly<Record<string, string>>
   limit?: number
 }): HomeContinueReadingItem[] {
   const limit = input.limit ?? 3
@@ -191,6 +236,7 @@ export function buildContinueReading(input: {
     else attachmentsByPaperId.set(attachment.paperId, [attachment])
   }
   const htmlTranslated = new Set(input.htmlTranslatedPaperIds)
+  const openedAt = input.openedAt ?? {}
 
   const latestStateByPaperId = new Map<string, ReadingState>()
   for (const state of input.readingStates) {
@@ -201,19 +247,37 @@ export function buildContinueReading(input: {
     }
   }
 
-  const orderedStates = [...latestStateByPaperId.values()].sort((lhs, rhs) =>
-    rhs.modifiedAt.localeCompare(lhs.modifiedAt) || lhs.paperId.localeCompare(rhs.paperId)
+  interface Candidate {
+    paperId: string
+    state?: ReadingState
+    lastReadAt: string
+  }
+
+  const candidatesByPaperId = new Map<string, Candidate>()
+  for (const [paperId, state] of latestStateByPaperId) {
+    const opened = openedAt[paperId]
+    const lastReadAt = opened && opened.localeCompare(state.modifiedAt) > 0 ? opened : state.modifiedAt
+    candidatesByPaperId.set(paperId, { paperId, state, lastReadAt })
+  }
+  for (const [paperId, opened] of Object.entries(openedAt)) {
+    if (paperById.has(paperId) && !candidatesByPaperId.has(paperId)) {
+      candidatesByPaperId.set(paperId, { paperId, lastReadAt: opened })
+    }
+  }
+
+  const orderedCandidates = [...candidatesByPaperId.values()].sort((lhs, rhs) =>
+    rhs.lastReadAt.localeCompare(lhs.lastReadAt) || lhs.paperId.localeCompare(rhs.paperId)
   )
 
   const results: HomeContinueReadingItem[] = []
   const includedIds = new Set<string>()
 
-  for (const state of orderedStates) {
+  for (const candidate of orderedCandidates) {
     if (results.length >= limit) break
-    const paper = paperById.get(state.paperId)
+    const paper = paperById.get(candidate.paperId)
     if (!paper) continue
     includedIds.add(paper.id)
-    results.push(buildContinueItem(paper, state, attachmentsByPaperId.get(paper.id) ?? [], htmlTranslated.has(paper.id)))
+    results.push(buildContinueItem(paper, candidate.state, attachmentsByPaperId.get(paper.id) ?? [], htmlTranslated.has(paper.id), candidate.lastReadAt))
   }
 
   if (results.length < limit && input.lastOpenedPaperId && !includedIds.has(input.lastOpenedPaperId)) {
@@ -419,4 +483,102 @@ export function selectLatestOpenQuestion(
     }
   }
   return best
+}
+
+/**
+ * Computes where each card in a fanned hand sits: rotated around its lower pivot,
+ * later cards stacked over earlier ones, and the chosen card raised out of the arc.
+ */
+export function cardHandPlacement(params: {
+  index: number
+  count: number
+  spacing: number
+  degreesPerCard: number
+  arc: number
+  lift: number
+  hoverLift: number
+  isSelected: boolean
+  isHovered: boolean
+}): CardHandPlacement {
+  const position = params.index - (params.count - 1) / 2
+  const raise = params.isSelected ? params.lift : params.isHovered ? params.hoverLift : 0
+  return {
+    rotationDegrees: position * params.degreesPerCard,
+    offsetX: position * params.spacing,
+    offsetY: position * position * params.arc - raise,
+    zIndex: params.isSelected ? 100 : params.isHovered ? 50 : params.index
+  }
+}
+
+/**
+ * Hit-tests `point` (in the hand container's coordinates) against a card centered in `handSize`,
+ * rotated clockwise by `rotationDegrees` about `anchor` (fractions of `cardSize`), then offset.
+ */
+export function cardHandContains(
+  placement: Pick<CardHandPlacement, 'offsetX' | 'offsetY'>,
+  point: { x: number; y: number },
+  cardSize: { width: number; height: number },
+  handSize: { width: number; height: number },
+  rotationDegrees: number,
+  anchor: { x: number; y: number }
+): boolean {
+  const originX = (handSize.width - cardSize.width) / 2
+  const originY = (handSize.height - cardSize.height) / 2
+  const pivotX = originX + anchor.x * cardSize.width
+  const pivotY = originY + anchor.y * cardSize.height
+  const dx = point.x - placement.offsetX - pivotX
+  const dy = point.y - placement.offsetY - pivotY
+  const angle = (-rotationDegrees * Math.PI) / 180
+  const x = dx * Math.cos(angle) - dy * Math.sin(angle) + pivotX
+  const y = dx * Math.sin(angle) + dy * Math.cos(angle) + pivotY
+  return x >= originX && x <= originX + cardSize.width && y >= originY && y <= originY + cardSize.height
+}
+
+/**
+ * When a paragraph carried over from the previous page begins mid-sentence ("on AdamW, where…"),
+ * advances to the next sentence if long enough, or prefixes an ellipsis otherwise.
+ */
+export function resumeFromSentenceStart(text: string): string {
+  if (!text) return text
+  const first = text[0]
+  const isLowercase = first.toLowerCase() === first && first.toUpperCase() !== first
+  if (!isLowercase && !',;:)]'.includes(first)) return text
+
+  let nextStart: number | undefined
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' })
+    for (const segment of segmenter.segment(text)) {
+      if (segment.index > 0) {
+        nextStart = segment.index
+        break
+      }
+    }
+  } else {
+    const match = /[.!?。！？]["')\]]*\s+\S/.exec(text)
+    if (match) nextStart = match.index + match[0].length - 1
+  }
+
+  if (nextStart !== undefined) {
+    const rest = text.slice(nextStart).trim()
+    if (Array.from(rest).length >= 40) return rest
+  }
+  return `…${text}`
+}
+
+export function resumeSnippetFromBlocks(
+  blocks: ReadonlyArray<{ text: string }>,
+  snippetLimit = homeResumeSnippetLimit
+): string | undefined {
+  const candidates = blocks
+    .map((block) => block.text.trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+  const paragraph = candidates.find((candidate) => Array.from(candidate).length >= 40) ?? candidates[0]
+  if (!paragraph) return undefined
+  const text = resumeFromSentenceStart(paragraph)
+  const chars = Array.from(text)
+  if (chars.length <= snippetLimit) return text
+  const cut = chars.slice(0, snippetLimit).join('')
+  const lastSpace = cut.lastIndexOf(' ')
+  const prefix = lastSpace > 0 ? cut.slice(0, lastSpace) : cut
+  return `${prefix.replace(/[\s\p{P}]+$/u, '')}…`
 }

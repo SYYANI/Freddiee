@@ -3,6 +3,7 @@ import { useReadingEchoes } from '../learning/useLearningEchoes'
 import { EchoesPane } from '../learning/Echoes'
 import { eventCitation, paperLabel } from '../learning/preview'
 import { readingFocusStore } from '../learning/stores'
+import { readingResumeStore } from './readingResumeStore'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ImportProgress, InspectorMode, NativeLibraryImportEvent, NativeLibraryImportResult, Note, NoteNavigationRequest, NoteSelectionContext, Paper } from '../../shared/types'
 import { emptyFilter, filterGrouping, groupLibrary, isFilterActive, matchesFilter, orderedPaperIds, resolveItemTypes, type LibraryFilter } from '../../shared/library'
@@ -150,7 +151,25 @@ export function MainWindow(): JSX.Element {
     readingFocusStore.set(null)
     setFocusedNoteId(null)
     setSidenoteFocusId(null)
-    if (paperId) void window.freddie.library.selectPaper(paperId)
+    if (paperId) {
+      readingResumeStore.noteOpened(paperId)
+      void window.freddie.library.selectPaper(paperId)
+    }
+    readingResumeStore.flush()
+  }, [])
+
+  useEffect(() => {
+    readingResumeStore.reload()
+    const unsubscribeFocus = readingFocusStore.subscribe((focus) => readingResumeStore.noteFocus(focus))
+    const flushResume = (): void => readingResumeStore.flush()
+    window.addEventListener('blur', flushResume)
+    window.addEventListener('beforeunload', flushResume)
+    return () => {
+      unsubscribeFocus()
+      window.removeEventListener('blur', flushResume)
+      window.removeEventListener('beforeunload', flushResume)
+      readingResumeStore.flush()
+    }
   }, [])
 
   useEffect(() => {

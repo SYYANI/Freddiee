@@ -124,6 +124,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [originalPageCount, setOriginalPageCount] = useState<number>()
   const [pdfHasText, setPdfHasText] = useState<boolean>()
+  const [pendingContinuePaperId, setPendingContinuePaperId] = useState<string | null>(null)
   const [findVisible, setFindVisible] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [committedQuery, setCommittedQuery] = useState('')
@@ -558,6 +559,16 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
     void startScan(Math.min(lastPage ?? translated.translatedLastPage + batch, originalPageCount))
   }
 
+  useEffect(() => {
+    if (paper && pendingContinuePaperId && pendingContinuePaperId !== paper.id) {
+      setPendingContinuePaperId(null)
+      return
+    }
+    if (!paper || pendingContinuePaperId !== paper.id || originalPageCount === undefined || run?.working) return
+    setPendingContinuePaperId(null)
+    if (continuable) continuePDF()
+  }, [paper?.id, pendingContinuePaperId, originalPageCount, run?.working, continuable])
+
   /** BabelDOC follows the batch setting: a partial translation continues with the next batch, a longer paper chooses its scope first. */
   const translateBabeldoc = async (): Promise<void> => {
     if (!paper) return
@@ -732,7 +743,16 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   const content = (): JSX.Element => {
     if (!paper) {
-      return <HomePane onSelectPaper={props.onSelectPaper ?? (() => {})} onOpenCitation={props.onOpenCitation} />
+      return (
+        <HomePane
+          onSelectPaper={props.onSelectPaper ?? (() => {})}
+          onContinueTranslation={(paperId) => {
+            setPendingContinuePaperId(paperId)
+            props.onSelectPaper?.(paperId)
+          }}
+          onOpenCitation={props.onOpenCitation}
+        />
+      )
     }
     if (readerMode === 'html') {
       if (!html) return <UnavailableView icon="doc.text" title={t('No HTML available')} description={t('Import an arXiv paper or web page with HTML content to read it here.')} />
