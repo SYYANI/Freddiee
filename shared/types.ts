@@ -601,6 +601,8 @@ export interface FreddieAPI {
     onStatus(listener: (status: SyncStatus) => void): () => void
     /** Picks a device credential, confirms its server, connects and syncs. */
     importCredential(): Promise<void>
+    /** Confirms, then forgets the server and deletes the token; the library is kept. */
+    removeCredential(): Promise<void>
     syncNow(): Promise<void>
     setAutomatic(value: boolean): Promise<void>
     resolve(conflictId: string, choice: SyncConflictChoice): Promise<void>

@@ -138,6 +138,7 @@ const api: FreddieAPI = {
     status: () => invoke('sync:status'),
     onStatus: (listener) => subscribe('sync:status', listener),
     importCredential: () => invoke('sync:import-credential'),
+    removeCredential: () => invoke('sync:remove-credential'),
     syncNow: () => invoke('sync:now'),
     setAutomatic: (value) => invoke('sync:set-automatic', value),
     resolve: (conflictId, choice) => invoke('sync:resolve', conflictId, choice),

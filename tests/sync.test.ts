@@ -108,6 +108,8 @@ interface Device {
   status: () => SyncStatus
   dirty: Set<string>
   activity: SyncActivity
+  tokens: Map<string, string>
+  credential: string
 }
 
 async function device(server: TestServer): Promise<Device> {
@@ -125,7 +127,11 @@ async function device(server: TestServer): Promise<Device> {
     root,
     store,
     writings,
-    tokens: { setSyncToken: async (account, token) => void tokens.set(account, token), syncToken: async (account) => tokens.get(account) },
+    tokens: {
+      setSyncToken: async (account, token) => void tokens.set(account, token),
+      syncToken: async (account) => tokens.get(account),
+      removeSyncToken: async (account) => void tokens.delete(account)
+    },
     translator: () => createTranslator('en'),
     busyPapers: () => activity.busyPaperIds(),
     busyWritings: () => dirty,
@@ -138,13 +144,14 @@ async function device(server: TestServer): Promise<Device> {
     makeTransport: () => server.transport(deviceID)
   })
   await controller.initialize()
-  const connected = await controller.connect(JSON.stringify({
+  const credential = JSON.stringify({
     baseURL: 'https://sync.example.com/freddie-sync/',
     token: `fs1_${'a'.repeat(64)}`,
     device: { id: deviceID, libraryID: server.libraryID, label: 'Test device' }
-  }))
+  })
+  const connected = await controller.connect(credential)
   expect(connected).toBe(true)
-  return { root, store, writings, controller, status: () => status!, dirty, activity }
+  return { root, store, writings, controller, status: () => status!, dirty, activity, tokens, credential }
 }
 
 async function sync(device: Device): Promise<void> {
@@ -483,6 +490,36 @@ describe('library sync', () => {
     await b.controller.resolve(conflict!.id, 'server')
     expect(b.status().errorMessage).toBeUndefined()
     expect(b.store.database.papers).toHaveLength(0)
+  })
+
+  it('removes the credential, keeps the library and resumes on reconnect', async () => {
+    const server = new TestServer()
+    const a = await device(server)
+    const { paperId } = await addPaper(a)
+    await sync(a)
+    expect(a.tokens.size).toBe(1)
+
+    await a.controller.removeCredential()
+    expect(a.status()).toEqual(expect.objectContaining({ statusKey: 'Sync is not connected.', pendingCount: 0, conflicts: [] }))
+    expect(a.status().configuration).toBeUndefined()
+    expect(a.status().errorMessage).toBeUndefined()
+    expect(a.status().lastSuccess).toBeUndefined()
+    expect(a.tokens.size).toBe(0)
+    expect(existsSync(join(a.root, 'Sync', 'configuration.json'))).toBe(false)
+    expect(a.store.database.papers.map((paper) => paper.id)).toEqual([paperId])
+
+    // Edits made while disconnected upload after reconnecting, without conflicts.
+    await a.store.updatePaper(paperId, { title: 'Edited offline' }, false)
+    await a.controller.syncNow()
+    expect(a.status().lastSuccess).toBeUndefined()
+    expect(await a.controller.connect(a.credential)).toBe(true)
+    expect(a.status().lastSuccess).toBeDefined()
+    await sync(a)
+    expect(a.status().conflicts).toHaveLength(0)
+    expect(a.status().pendingCount).toBe(0)
+    const b = await device(server)
+    await sync(b)
+    expect(b.store.database.papers[0].title).toBe('Edited offline')
   })
 
   it('stops when the server history changes', async () => {

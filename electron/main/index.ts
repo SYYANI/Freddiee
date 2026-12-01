@@ -997,6 +997,7 @@ function registerIpc(): void {
   // Sync
   handle('sync:status', () => sync.status)
   handle('sync:import-credential', (event) => importSyncCredential(windowFor(event.sender)!))
+  handle('sync:remove-credential', (event) => removeSyncCredential(windowFor(event.sender)!))
   handle('sync:now', () => sync.syncNow())
   handle('sync:set-automatic', (_event, value: boolean) => sync.setAutomatic(Boolean(value)))
   handle('sync:resolve', (_event, conflictId: string, choice: SyncConflictChoice) => {
@@ -1073,6 +1074,21 @@ async function importSyncCredential(owner: Window): Promise<void> {
     if (response !== 0) return
   }
   if (await sync.connect(json)) await sync.syncNow()
+}
+
+/** Confirmed here, like importing, so the renderer cannot disconnect sync on its own. */
+async function removeSyncCredential(owner: Window): Promise<void> {
+  if (!sync.status.configuration) return
+  const { response } = await dialog.showMessageBox(owner, {
+    type: 'warning',
+    message: translator('Remove Device Credential?'),
+    detail: translator('This device stops syncing and its credential is deleted. Papers on this device and on the server are kept. To sync again, import a device credential.'),
+    buttons: [translator('Remove Credential'), translator('Cancel')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  })
+  if (response === 0) await sync.removeCredential()
 }
 
 function finiteOrUndefined(value: unknown): number | undefined {

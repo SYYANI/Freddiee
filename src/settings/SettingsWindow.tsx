@@ -828,7 +828,10 @@ function SyncTab(): JSX.Element {
               <Switch label={t('Automatically sync')} checked={status.configuration.isEnabled} disabled={busy} onChange={(value) => void window.freddie.sync.setAutomatic(value)} />
             </FormRow>
             <FormRow>
-              <Button disabled={busy} onClick={() => void window.freddie.sync.importCredential()}>{t('Change Device Credential…')}</Button>
+              <div className="button-row">
+                <Button disabled={busy} onClick={() => void window.freddie.sync.importCredential()}>{t('Change Device Credential…')}</Button>
+                <Button destructive disabled={busy} onClick={() => void window.freddie.sync.removeCredential()}>{t('Remove Device Credential…')}</Button>
+              </div>
             </FormRow>
           </>
         ) : (

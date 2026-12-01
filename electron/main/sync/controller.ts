@@ -31,6 +31,7 @@ import {
 export interface SyncTokenStore {
   setSyncToken(account: string, token: string): Promise<void>
   syncToken(account: string): Promise<string | undefined>
+  removeSyncToken(account: string): Promise<void>
 }
 
 export interface SyncHost {
@@ -201,6 +202,39 @@ export class SyncController {
     const next = { ...this.configuration, isEnabled: value }
     await this.persistence.saveConfiguration(next)
     this.configuration = next
+    this.publish()
+  }
+
+  /**
+   * Disconnects this device: forgets the server and deletes the token. The local library
+   * and the per-server state stay, so a credential for the same library later resumes
+   * instead of uploading everything again.
+   */
+  async removeCredential(): Promise<void> {
+    const configuration = this.configuration
+    if (this.isSyncing || !configuration) return
+    try {
+      await this.persistence.removeConfiguration()
+    } catch (error) {
+      this.errorMessage = this.describe(error)
+      this.publish()
+      return
+    }
+    this.configuration = undefined
+    this.state = emptyState()
+    this.statusKey = 'Sync is not connected.'
+    this.errorMessage = undefined
+    this.needsHistoryReview = false
+    this.unavailable = []
+    this.progressCompleted = 0
+    this.progressTotal = 0
+    this.failures = 0
+    this.nextAttempt = 0
+    try {
+      await this.host.tokens.removeSyncToken(account(configuration))
+    } catch (error) {
+      this.errorMessage = this.host.translator()('Sync is disconnected, but the device credential could not be removed from this device: %@', this.describe(error))
+    }
     this.publish()
   }
 

@@ -129,6 +129,10 @@ export class SyncStateStore {
     await atomicWriteFile(this.configurationPath, JSON.stringify(configuration, null, 2), 0o600)
   }
 
+  async removeConfiguration(): Promise<void> {
+    await rm(this.configurationPath, { force: true })
+  }
+
   async load(configuration: SyncConfiguration): Promise<SyncState> {
     let decoded: SyncState
     try {

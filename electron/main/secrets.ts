@@ -71,6 +71,12 @@ export class SecretStore {
     })
   }
 
+  async removeSyncToken(account: string): Promise<void> {
+    await this.update((file) => {
+      if (file.sync) delete file.sync[account]
+    })
+  }
+
   async syncToken(account: string): Promise<string | undefined> {
     const encrypted = (await this.read()).sync?.[account]
     if (!encrypted || !safeStorage.isEncryptionAvailable()) return undefined

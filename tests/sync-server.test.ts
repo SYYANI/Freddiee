@@ -64,7 +64,7 @@ describe.skipIf(!binary)('library sync with the Freddie Sync Server', () => {
       root: directory,
       store,
       writings,
-      tokens: { setSyncToken: async (key, token) => void tokens.set(key, token), syncToken: async (key) => tokens.get(key) },
+      tokens: { setSyncToken: async (key, token) => void tokens.set(key, token), syncToken: async (key) => tokens.get(key), removeSyncToken: async (key) => void tokens.delete(key) },
       translator: () => createTranslator('en'),
       busyPapers: () => new Set(),
       busyWritings: () => new Set(),
