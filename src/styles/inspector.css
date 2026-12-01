@@ -37,7 +37,7 @@ html[data-appearance="paper"] .inspector-title {
 .inspector-tabs {
   flex: none;
   display: flex;
-  gap: 22px;
+  gap: 18px;
   padding: 0 16px;
   border-top: 1px solid var(--separator);
   border-bottom: 1px solid var(--separator);

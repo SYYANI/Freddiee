@@ -8,11 +8,13 @@ import './styles/readers.css'
 import './styles/inspector.css'
 import './styles/overlays.css'
 import './styles/settings.css'
+import './styles/agent.css'
 import { AppProvider } from './app/context'
 import { MainWindow } from './main-window/MainWindow'
 import { SettingsWindow } from './settings/SettingsWindow'
 import { WritingWindow } from './windows/WritingWindow'
 import { AboutWindow } from './windows/AboutWindow'
+import { AgentWindow } from './windows/AgentWindow'
 
 const route = window.freddie.route
 
@@ -24,6 +26,8 @@ function Root(): JSX.Element {
       return <WritingWindow />
     case 'about':
       return <AboutWindow />
+    case 'agent':
+      return <AgentWindow />
     default:
       return <MainWindow />
   }

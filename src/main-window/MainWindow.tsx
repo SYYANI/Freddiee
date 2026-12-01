@@ -19,6 +19,9 @@ import { ReaderPane } from './ReaderPane'
 import { Inspector } from './Inspector'
 import { AddPaperSheet, ImportProgressView } from './AddPaperSheet'
 import { dispatchWritingCommand, insertCitationText } from '../writing/writingBus'
+import type { AgentCitation, AgentSeedContext } from '../../shared/agent'
+import type { LearningEcho } from '../../shared/learning'
+import { echoLaunch } from '../agent/seeds'
 
 function storedWidth(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -362,6 +365,43 @@ export function MainWindow(): JSX.Element {
     await insertInWriting(conceptMarkdown(name, event.quote, paper ? { label: paperLabel(paper, event.pageIndex), citation: eventCitation(event) } : undefined), true)
   }
 
+  // MARK: Research agent
+
+  /** The Inspector's Agent tab while a paper is open; on Home, or when the agent has its own
+   * window, that window, as native `showAgentPane`. */
+  const showAgentPane = async (): Promise<void> => {
+    if (!selectedPaper || (await window.freddie.agent.state()).windowOpen) {
+      await window.freddie.agent.openWindow()
+      return
+    }
+    setInspectorMode('agent')
+    if (settings.inspectorCollapsed) setInspectorCollapsed(false)
+    await window.freddie.agent.focusComposer()
+  }
+
+  const launchAgent = async (prompt: string, seed: AgentSeedContext): Promise<void> => {
+    try {
+      await window.freddie.agent.launch({ prompt, seed, startsNewThread: true })
+      await showAgentPane()
+    } catch (error) {
+      await alertError(t('Research Agent'), errorText(error), t('OK'))
+    }
+  }
+
+  const askAgentAboutEchoes = (echoes: LearningEcho[]): void => {
+    if (!echoes.length) return
+    const { prompt, seed } = echoLaunch(echoes, selectedPaper, papers, t)
+    void launchAgent(prompt, seed)
+  }
+
+  const quoteAgentCitation = async (item: AgentCitation): Promise<void> => {
+    if (!item.quote || !papers.some((paper) => paper.id === item.citation.paperId)) {
+      await alertError(t('Unable to Quote in Writing'), t('The cited paper is no longer in your library.'), t('OK'))
+      return
+    }
+    await insertInWriting(quoteCitationMarkdown(item.quote, item.label, item.citation), false)
+  }
+
   const openCitation = (destination: string, title?: string, quote?: string): void => {
     const citation = parseCitation(destination, title)
     if (!citation) return
@@ -457,6 +497,7 @@ export function MainWindow(): JSX.Element {
     if (action === 'toggle-inspector' && selectedPaper) setInspectorCollapsed(!settings.inspectorCollapsed)
     if (action === 'toggle-sidebar') setSidebarOpen((value) => !value)
     if (action === 'quote-in-writing' && selection) void quoteInWriting(selection, false)
+    if (action === 'open-agent') void showAgentPane()
   }), [papers.length, settings.inspectorCollapsed, selection, selectedPaper, snapshot.writings, select])
 
   useEffect(() => {
@@ -584,6 +625,8 @@ export function MainWindow(): JSX.Element {
           onEchoesOpened={openEchoes}
           onOpenCitation={openCitation}
           onQuoteEcho={quoteEcho}
+          onLaunchAgent={(prompt, seed) => void launchAgent(prompt, seed)}
+          onAskAgentAboutEchoes={askAgentAboutEchoes}
           onCreateNote={(asSidenote) => void createNote(asSidenote)}
           onSaveAssistantNote={saveAssistantNote}
           onQuoteInWriting={(quoteSelection, citeOnly) => void quoteInWriting(quoteSelection, citeOnly)}
@@ -609,7 +652,8 @@ export function MainWindow(): JSX.Element {
         onMode={setInspectorMode}
         hasNewEchoes={!showingEchoes && echoes.some((echo) => !acknowledgedEchoes.has(echo.event.subject))}
         learning={selectedPaper ? <EchoesPane echoes={echoes} seen={seenEchoes} paperId={selectedPaper.id}
-          onOpened={openEchoes} onOpenCitation={openCitation} onQuote={(event) => void quoteEchoInWriting(event)} onWriteAbout={(name, event) => void writeAboutConcept(name, event)} /> : null}
+          onOpened={openEchoes} onOpenCitation={openCitation} onQuote={(event) => void quoteEchoInWriting(event)} onWriteAbout={(name, event) => void writeAboutConcept(name, event)}
+          onAskAgent={askAgentAboutEchoes} /> : null}
         selection={selection}
         focusedNoteId={inspectorOpen ? focusedNoteId : null}
         onFocusHandled={() => setFocusedNoteId(null)}
@@ -621,6 +665,7 @@ export function MainWindow(): JSX.Element {
         }}
         onCreateWritingAbout={(paper) => void createWritingAbout(paper)}
         onOpenCitation={openCitation}
+        onQuoteAgentCitation={(item) => void quoteAgentCitation(item)}
       />
       {/* Rendered after the reader and sidebar drag regions so its no-drag area takes precedence. */}
       <div className="window-leading-toolbar no-drag">

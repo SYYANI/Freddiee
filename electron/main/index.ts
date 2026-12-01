@@ -6,6 +6,7 @@ import type { BrowserWindowConstructorOptions, IpcMainInvokeEvent, MenuItemConst
 import { access, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { delimiter, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { randomUUID } from 'node:crypto'
 import type {
   AppSettings,
   ImportRequest,
@@ -39,7 +40,10 @@ import { outlineSources, type DocumentOutlineSource } from '../../shared/outline
 import { AssistantService } from './assistant'
 import { safeFileName, atomicWriteFile } from './files'
 import { ImportError, PaperImporter, readPDFMetadata } from './importer'
-import { complete, LLMError, resolveLearningRoute, routeFor } from './llm'
+import { complete, completeStreaming, LLMError, resolveAgentRoute, resolveLearningRoute, routeFor } from './llm'
+import { AgentService, sanitizeAgentLaunch } from './agent'
+import { AgentStore } from './agentStore'
+import { AgentToolkit, PassageIndexStore } from './agentToolkit'
 import { SecretStore } from './secrets'
 import { builtInProviders, FreddieStore } from './store'
 import { TranslationService, translationDisplayCSS } from './translation'
@@ -97,6 +101,8 @@ const dirtyWritings = new Map<number, Set<string>>()
 const syncActivity = new SyncActivity()
 const syncActivitySenders = new Set<number>()
 let outlines: DocumentOutlineService
+let agent: AgentService
+let passages: PassageIndexStore
 let pdfRaster: PdfRasterService
 let translator: Translator = createTranslator('en')
 let htmlTranslatedPaperIds: string[] = []
@@ -108,7 +114,7 @@ let pendingCitationURL: string | undefined
 const initialStartupLink = process.argv.slice(1).find((argument) => /^(readpaper|freddie-general):\/\//i.test(argument))
 if (initialStartupLink) pendingCitationURL = readpaperLink(initialStartupLink)
 
-const windows: { main?: Window; settings?: Window; writing?: Window; about?: Window } = {}
+const windows: { main?: Window; settings?: Window; writing?: Window; about?: Window; agent?: Window } = {}
 
 app.whenReady().then(async () => {
   if (isSecondInstance) return
@@ -154,6 +160,36 @@ app.whenReady().then(async () => {
     allowAutomatic: true
   }, workerSentenceSimilarity())
   assistant.setLearningContext((text) => learning.assistantSources(text, translator))
+  passages = new PassageIndexStore(join(root, 'Agent', 'passages'))
+  agent = new AgentService({
+    store: new AgentStore(join(root, 'Agent')),
+    settings: () => store.database.settings,
+    resolveRoute: () => resolveAgentRoute(store, secrets, translator),
+    makeToolkit: () => {
+      const database = store.database
+      return new AgentToolkit({
+        papers: [...database.papers].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)),
+        attachments: [...database.attachments],
+        notes: [...database.notes],
+        currentWritingId: database.settings.currentWritingId,
+        attachmentPath: (attachment) => store.attachmentPath(attachment.paperId, attachment.id),
+        memory: () => learning.agentMemory(),
+        memoryEchoes: (text) => learning.memoryEchoes(text),
+        outline: async (paperId, attachmentId, signal) => {
+          const operationId = randomUUID()
+          const cancel = (): void => outlines.cancel(operationId)
+          signal.addEventListener('abort', cancel, { once: true })
+          try { return await outlines.run({ paperId, attachmentId }, operationId, 'load') } finally { signal.removeEventListener('abort', cancel) }
+        },
+        writings,
+        passages,
+        translator
+      })
+    },
+    model: { complete, completeStreaming },
+    translator: () => translator,
+    emit: (channel, payload) => broadcast(channel, payload)
+  })
   recordLearning(learning.initialize())
   void refreshTranslatedIds()
   sync = new SyncController({
@@ -373,6 +409,24 @@ function openWritingWindow(): void {
     broadcast('writing:window-state', false)
   })
   window.once('ready-to-show', () => broadcast('writing:window-state', true))
+  loadRoute(window, route)
+}
+
+function openAgentWindow(): void {
+  if (windows.agent && !windows.agent.isDestroyed()) {
+    showWindow(windows.agent)
+    agent.focusComposer()
+    return
+  }
+  const route: WindowRoute = { kind: 'agent' }
+  const window = new BrowserWindow({ width: 920, height: 760, minWidth: 460, minHeight: 420, title: translator('Research Agent'), ...baseWindowOptions(route, 'window') })
+  windows.agent = window
+  hardenWindow(window)
+  window.on('closed', () => {
+    windows.agent = undefined
+    agent.setWindowOpen(false)
+  })
+  window.once('ready-to-show', () => agent.setWindowOpen(true))
   loadRoute(window, route)
 }
 
@@ -601,6 +655,7 @@ function registerIpc(): void {
     await summaries.cancelPaper(id)
     await learning.refresh([id], []).catch((error: unknown) => console.error('Unable to update learning records', error))
     await store.deletePaper(id)
+    await passages.remove(id).catch(() => undefined)
   })
   handle('library:set-item-type', (_event, paperId: string, itemType: string | null) => {
     const database = store.database
@@ -855,6 +910,22 @@ function registerIpc(): void {
     return learning.dismiss(key, requireUUID(paperId), String(id).slice(0, 500))
   })
   handle('learning:forget', (_event, paperId: string, id: string) => learning.forget(requireUUID(paperId), String(id).slice(0, 500)))
+  handle('learning:set-resolved', (_event, paperId: string, itemId: string, resolved: boolean) =>
+    learning.setResolved(requireUUID(paperId), String(itemId).slice(0, 200), resolved === true))
+
+  // Research agent
+  handle('agent:state', () => agent.state())
+  handle('agent:launch', (_event, request: unknown) => agent.launch(sanitizeAgentLaunch(request)))
+  handle('agent:send', (_event, prompt: string) => agent.send(typeof prompt === 'string' ? prompt.slice(0, 8000) : ''))
+  handle('agent:cancel', () => agent.cancel())
+  handle('agent:select', (_event, id: string) => agent.select(requireUUID(id)))
+  handle('agent:new', () => agent.newThread())
+  handle('agent:rename', (_event, id: string, title: string) => agent.rename(requireUUID(id), String(title ?? '').slice(0, 200)))
+  handle('agent:remove', (_event, id: string) => agent.remove(requireUUID(id)))
+  handle('agent:clear-seed', () => agent.clearPendingSeed())
+  handle('agent:focus', () => agent.focusComposer())
+  handle('agent:open-window', () => openAgentWindow())
+  handle('agent:close-window', () => windows.agent?.close())
 
   // Assistant
   handle('assistant:run', (_event, request: AssistantRequest) => {
@@ -1122,12 +1193,13 @@ function sanitizeSettings(patch: Partial<AppSettings>): Partial<AppSettings> {
   assign('showPDFZoomControls', isBoolean)
   assign('pdfHandToolEnabled', isBoolean)
   assign('latexTranslationEnabled', isBoolean)
-  for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'learningModelId', 'lastOpenedPaperId', 'currentWritingId'] as const) assign(key, optionalUUID)
+  for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'learningModelId', 'agentModelId', 'lastOpenedPaperId', 'currentWritingId'] as const) assign(key, optionalUUID)
+  assign('agentWebSearch', isBoolean)
   assign('learningAutoOrganize', isBoolean)
   assign('assistantWebSearch', isBoolean)
   assign('selectionAutoAction', (value) => value === 'off' || value === 'translate' || value === 'gloss')
   assign('inspectorCollapsed', isBoolean)
-  assign('inspectorMode', (value) => value === 'paper' || value === 'learning' || value === 'writing')
+  assign('inspectorMode', (value) => value === 'paper' || value === 'learning' || value === 'writing' || value === 'agent')
   assign('digestTemplate', isString)
   assign('digestExportDirectory', (value) => value === undefined || value === null)
   assign('latexToolchainDirectory', (value) => value === undefined || value === null)
@@ -1300,6 +1372,8 @@ function sendMenu(action: MenuAction): void {
   const focused = BrowserWindow.getFocusedWindow()
   if (action === 'settings') return openSettingsWindow()
   if (action === 'about') return openAboutWindow()
+  // The main window chooses between the Inspector tab and the agent window; without one, the window opens.
+  if (action === 'open-agent' && (focused === windows.agent || !windows.main || windows.main.isDestroyed())) return openAgentWindow()
   const target = focused && focused === windows.writing && action === 'new-writing' ? windows.writing : windows.main
   if (!target || target.isDestroyed()) {
     createMainWindow()
@@ -1361,6 +1435,7 @@ function createMenu(): void {
         { type: 'separator' },
         { label: t('Show Inspector'), accelerator: 'CmdOrCtrl+Alt+I', click: () => sendMenu('toggle-inspector') },
         { label: t('Show Sidebar'), accelerator: 'CmdOrCtrl+Alt+S', click: () => sendMenu('toggle-sidebar') },
+        { label: t('Open Research Agent'), accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenu('open-agent') },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

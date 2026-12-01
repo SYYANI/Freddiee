@@ -95,6 +95,31 @@ export function classifyHomeInput(input: string): HomeInputIntent {
   return { kind: 'search', query: trimmed }
 }
 
+const agentQuestionCues = [
+  '如何', '怎么', '为什么', '为何', '哪些', '哪篇', '区别', '对比', '比较', '总结', '关系', '冲突', '假设', '反例',
+  'how ', 'why ', 'what ', 'which ', 'compare ', 'difference ', 'summarize ', 'across ', 'papers '
+]
+
+/** Whether search input reads as a research question for the agent rather than a title or keyword. */
+export function looksLikeAgentQuestion(query: string): boolean {
+  const trimmed = query.trim()
+  if (Array.from(trimmed).length < 4) return false
+  if (trimmed.includes('?') || trimmed.includes('？')) return true
+  const lower = trimmed.toLowerCase()
+  return agentQuestionCues.some((cue) => lower.includes(cue))
+}
+
+/** Whether Return should start an agent run (a paid request) rather than open a search result:
+ * only for a question that is not part of a paper title already in the library, so pasting a
+ * title never starts a run. */
+export function submitsToAgent(query: string, libraryTitles: Iterable<string>): boolean {
+  if (!looksLikeAgentQuestion(query)) return false
+  const core = query.trim().replace(/^[?？.。!！]+|[?？.。!！]+$/g, '').trim().toLowerCase()
+  if (!core) return false
+  for (const title of libraryTitles) if (title.toLowerCase().includes(core)) return false
+  return true
+}
+
 export type HomePaperSourceKind = 'arxiv' | 'webPage' | 'pdf'
 
 export interface HomeContinueReadingItem {

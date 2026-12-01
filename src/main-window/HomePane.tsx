@@ -12,7 +12,9 @@ import {
   homeDismissedSetupNoticeKey,
   homeHandLimit,
   inferPaperSourceKind,
+  looksLikeAgentQuestion,
   searchHome,
+  submitsToAgent,
   writingExcerpt,
   type CardHandPlacement,
   type HomeContinueReadingItem,
@@ -22,6 +24,7 @@ import {
 import { displayAuthors } from '../../shared/library'
 import type { ImportProgress, Paper, WritingMetadata } from '../../shared/types'
 import { citationDestination } from '../../shared/writing'
+import type { AgentSeedContext } from '../../shared/agent'
 import { useApp } from '../app/context'
 import { alertError, errorText } from '../app/native'
 import { relativeTime } from '../learning/preview'
@@ -43,9 +46,11 @@ export interface HomePaneProps {
   onSelectPaper: (paperId: string) => void
   onContinueTranslation?: (paperId: string) => void
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
+  /** Starts a research agent run. */
+  onAskAgent?: (prompt: string, seed: AgentSeedContext) => void
 }
 
-export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation }: HomePaneProps): JSX.Element {
+export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation, onAskAgent }: HomePaneProps): JSX.Element {
   const { snapshot, t, language } = useApp()
   const [openedAt] = useState(() => {
     readingResumeStore.reload()
@@ -262,6 +267,21 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation 
     }
   }
 
+  const askAgent = (query: string): void => {
+    setInput('')
+    onAskAgent?.(query, { entryPoint: 'homeOmnibar', echoes: [] })
+  }
+
+  const askAgentAboutQuestion = (question: HomeOpenQuestion, paperTitle: string): void => {
+    onAskAgent?.(t('Search my library and notes for evidence addressing my open question: %@', question.question), {
+      entryPoint: 'homeOpenQuestion',
+      paperId: question.paperId,
+      paperTitle,
+      echoes: [],
+      openQuestion: { paperId: question.paperId, paperTitle, itemId: question.itemId, question: question.question, citation: question.citation, quote: question.quote }
+    })
+  }
+
   const handleOmnibarKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'Escape' && input && !importing) {
       event.preventDefault()
@@ -269,7 +289,13 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation 
       setImportError(null)
       return
     }
-    if (event.key !== 'Enter' || importing) return
+    if (event.key !== 'Enter' || importing || event.nativeEvent.isComposing) return
+    // A question goes to the agent; a title someone pasted stays a search.
+    if (intent.kind === 'search' && onAskAgent && submitsToAgent(intent.query, snapshot.papers.map((paper) => paper.title))) {
+      event.preventDefault()
+      askAgent(intent.query)
+      return
+    }
     if (intent.kind === 'arxiv') {
       event.preventDefault()
       void submitArxiv(intent.queryId)
@@ -388,6 +414,11 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation 
               {intent.kind === 'webPage' && (
                 <Button small prominent disabled={importing} onClick={() => void submitWebPage(intent.url)}>
                   {t('Save Page')}
+                </Button>
+              )}
+              {intent.kind === 'search' && onAskAgent && (
+                <Button small prominent={looksLikeAgentQuestion(intent.query)} disabled={importing} onClick={() => askAgent(intent.query)}>
+                  {t('Ask Agent')}
                 </Button>
               )}
             </div>
@@ -565,6 +596,11 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation 
                             : t('From “%@”', questionPaper.title)}
                         </span>
                         <span className="spacer" />
+                        {onAskAgent && (
+                          <button type="button" className="link-button home-question-agent" onClick={(event) => { event.stopPropagation(); askAgentAboutQuestion(openQuestion, questionPaper.title) }}>
+                            {t('Ask Agent')}
+                          </button>
+                        )}
                         <span className="home-question-action">{t('Open in Paper')}</span>
                       </div>
                     </article>
@@ -616,6 +652,11 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation 
                           : t('From “%@”', questionPaper.title)}
                       </span>
                       <span className="spacer" />
+                      {onAskAgent && (
+                        <button type="button" className="link-button home-question-agent" onClick={(event) => { event.stopPropagation(); askAgentAboutQuestion(openQuestion, questionPaper.title) }}>
+                          {t('Ask Agent')}
+                        </button>
+                      )}
                       <span className="home-question-action">{t('Open in Paper')}</span>
                     </div>
                   </article>

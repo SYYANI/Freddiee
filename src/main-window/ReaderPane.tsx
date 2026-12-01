@@ -22,6 +22,8 @@ import { SelectionAssistant, selectionIdentity } from '../overlays/SelectionAssi
 import { quickTranslationEligible } from '../overlays/quickTranslation'
 import { HtmlSidenotes } from './HtmlSidenotes'
 import { HomePane } from './HomePane'
+import type { AgentSeedContext } from '../../shared/agent'
+import { selectionLaunch } from '../agent/seeds'
 import { translationMenuEntries } from './translationMenu'
 import { DocumentOutlinePanel } from '../readers/DocumentOutlinePanel'
 import { useDocumentOutline } from '../readers/useDocumentOutline'
@@ -66,6 +68,9 @@ export interface ReaderPaneProps {
   onEchoesOpened: (subjects: string[]) => void
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
   onQuoteEcho: (event: LearningEvent) => void
+  /** Starts a research agent run from a surface of this pane. */
+  onLaunchAgent?: (prompt: string, seed: AgentSeedContext) => void
+  onAskAgentAboutEchoes?: (echoes: LearningEcho[]) => void
   onCreateNote: (asSidenote: boolean) => void
   onSaveAssistantNote: (selection: NoteSelectionContext, markdown: string, existingNoteId?: string) => Promise<string>
   onQuoteInWriting: (selection: NoteSelectionContext, citeOnly: boolean) => void
@@ -751,6 +756,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
             props.onSelectPaper?.(paperId)
           }}
           onOpenCitation={props.onOpenCitation}
+          onAskAgent={props.onLaunchAgent}
         />
       )
     }
@@ -1026,7 +1032,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           />}
           {paper && fan && <EchoFan echoes={echoGroups.get(fan.id) ?? []} anchor={fan.rect}
             paperId={paper.id} onClose={closeFan} onOpened={props.onEchoesOpened}
-            onOpenCitation={(...args) => { closeFan(); props.onOpenCitation(...args) }} onQuote={props.onQuoteEcho} />}
+            onOpenCitation={(...args) => { closeFan(); props.onOpenCitation(...args) }} onQuote={props.onQuoteEcho} onAskAgent={props.onAskAgentAboutEchoes} />}
           {paper && assistantSelection && assistantSelection.quote.trim() && (
             <SelectionAssistant
               key={JSON.stringify([paper.id, assistantHistoryOpenToken, selectionIdentity(assistantSelection)])}
@@ -1050,6 +1056,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
               }}
               onSourceActivated={activateSource}
               onOpenCitation={props.onOpenCitation}
+              onAskAgent={props.onLaunchAgent && ((selection, question) => {
+                const { prompt, seed } = selectionLaunch(selection, paper, question, t)
+                setAssistantSelection(null)
+                props.onLaunchAgent?.(prompt, seed)
+              })}
             />
           )}
         </div>

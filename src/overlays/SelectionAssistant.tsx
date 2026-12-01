@@ -14,7 +14,7 @@ export function selectionIdentity(selection: NoteSelectionContext): string {
   return JSON.stringify([selection.attachmentId, selection.pageIndex, selection.htmlSelector, quote])
 }
 
-export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation }: {
+export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation, onAskAgent }: {
   paperId: string
   selection: NoteSelectionContext
   conversationIdentity?: string
@@ -29,6 +29,8 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
   onQuoteInWriting?: (selection: NoteSelectionContext, citeOnly: boolean) => void
   onSourceActivated: (source: AssistantSource) => void
   onOpenCitation?: (destination: string, title?: string, quote?: string) => void
+  /** Takes the selection, with the latest question, to the research agent across the library. */
+  onAskAgent?: (selection: NoteSelectionContext, question?: string) => void
 }): JSX.Element {
   const t = useT()
   // Preserve the stored identity format for conversations saved by earlier versions.
@@ -275,6 +277,12 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
             <Icon name={action === 'translate' ? 'translate' : 'sparkles'} size={15} />
             <strong>{resultTitle}</strong>
             <span className="spacer" />
+            {onAskAgent && action !== 'translate' && (
+              <button type="button" className="plain-icon" title={t('Ask Agent')} aria-label={t('Ask Agent')}
+                onClick={() => { stop(); onAskAgent(selection, turns.at(-1)?.question || question.trim() || undefined) }}>
+                <Icon name="sparkles.rectangle.stack" size={14} />
+              </button>
+            )}
             {turns.length > 0 && (
               <>
                 <button type="button" className="assistant-text-button" disabled={saved} onClick={() => void saveAsNote()}>
@@ -382,6 +390,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
           <CircleButton icon="sparkles" title={t('Explain Selected Text')} disabled={working} onClick={() => start('explain')} />
           <CircleButton icon="bubble.left" title={t('Ask AI About Selected Text')} disabled={working} onClick={() => start('ask')} />
           <CircleButton icon="translate" title={t('Translate Selected Text')} disabled={working} onClick={() => start('translate')} />
+          {onAskAgent && <CircleButton icon="sparkles.rectangle.stack" title={t('Ask Agent')} onClick={() => onAskAgent(selection)} />}
           {onQuoteInWriting && (
             <>
               <span className="assistant-divider" />

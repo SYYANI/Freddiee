@@ -18,7 +18,7 @@ import type {
 import { defaultDigestTemplate } from '../../shared/digest'
 import { atomicWriteFile } from './files'
 
-export const schemaVersion = 11
+export const schemaVersion = 12
 
 type StoredProvider = Omit<ProviderProfile, 'apiKeyConfigured' | 'isBuiltIn'>
 
@@ -99,6 +99,7 @@ export const defaultSettings = (): AppSettings => ({
   assistantWebSearch: false,
   selectionAutoAction: 'off',
   learningAutoOrganize: true,
+  agentWebSearch: false,
   latexTranslationEnabled: false,
   inspectorCollapsed: false,
   inspectorMode: 'paper',
@@ -423,7 +424,7 @@ export class FreddieStore {
 
   private clearRoutes(modelIds: Set<string>): void {
     const settings = this.data.settings
-    for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'learningModelId'] as const) {
+    for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'learningModelId', 'agentModelId'] as const) {
       if (settings[key] && modelIds.has(settings[key]!)) delete settings[key]
     }
   }
@@ -595,8 +596,9 @@ interface MigrationResult {
 export function migrateDatabase(value: Record<string, unknown>): MigrationResult {
   const version = typeof value.schemaVersion === 'number' ? value.schemaVersion : 1
   if (version > schemaVersion) throw new Error(`library.json was written by a newer Freddie (schema ${version}).`)
+  // Schema 12 adds the research agent's model and web search switch (off) and its Inspector tab.
   // Schema 11 adds the Home entry launch destination, defaulting to Home.
-  if (version === 11) return { database: normalizeDatabase(value as Partial<Database>), legacyWritings: [] }
+  if (version === 11 || version === 12) return { database: normalizeDatabase(value as Partial<Database>), legacyWritings: [] }
   // Schema 10 adds the learning record model and automatic organizing, on as in native Freddie.
   if (version === 10) return migrateV10(value as Partial<Database>)
   // Schema 9 enables the mutually exclusive selection actions, off for existing libraries.

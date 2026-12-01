@@ -10,6 +10,8 @@ import { confirmDestructive, errorText, alertError, popupMenu } from '../app/nat
 import { Button, IconButton, PromptSheet } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 import { WritingEditor, type WritingEditorHandle } from './WritingEditor'
+import type { LearningEcho } from '../../shared/learning'
+import { writingLaunch } from '../agent/seeds'
 
 export function useWritingWindowOpen(): boolean {
   const [open, setOpen] = useState(false)
@@ -161,6 +163,22 @@ export function WritingPane({ presentation, onOpenCitation }: {
     }
   }
 
+  /** The paragraph at the caret (or the writing) taken to the research agent, in its own
+   * window so the writing stays in view. */
+  const askAgent = async (withEchoes: LearningEcho[] = []): Promise<void> => {
+    if (!current) return
+    flush()
+    const { prompt, seed } = writingLaunch(current, text !== null ? writingEchoFocus(text, caret) : undefined, withEchoes, snapshot.papers, t)
+    try {
+      await window.freddie.agent.launch({ prompt, seed, startsNewThread: true })
+      await window.freddie.agent.openWindow()
+    } catch (error) {
+      await alertError(t('Research Agent'), errorText(error), t('OK'))
+    }
+  }
+
+  const askAgentLabel = window.freddie.platform === 'darwin' ? t('Ask Agent (⌘K)') : `${t('Ask Agent')} (Ctrl+K)`
+
   const switcher = current && (
     <button type="button" className="writing-switcher" title={t('Switch Writing')} onClick={(event) => void showSwitcher(event.currentTarget)}>
       <span>{current.title || t('Untitled Writing')}</span>
@@ -194,11 +212,17 @@ export function WritingPane({ presentation, onOpenCitation }: {
   const liveCitations = text !== null ? citedPaperIds(text).length : current.citedPaperIds.length
 
   return (
-    <div className={`writing-pane presentation-${presentation}`}>
+    <div className={`writing-pane presentation-${presentation}`} onKeyDownCapture={(event) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        void askAgent()
+      }
+    }}>
       {presentation === 'inspector' ? (
         <div className="writing-header">
           {switcher}
           <span className="spacer" />
+          <IconButton icon="sparkles.rectangle.stack" size={16} label={askAgentLabel} onClick={() => void askAgent()} />
           <IconButton icon="square.and.pencil" size={16} label={t('New Writing')} onClick={() => void createWriting()} />
           <IconButton icon="macwindow" size={16} label={t('Open in Separate Window')} onClick={() => {
             flush()
@@ -211,6 +235,7 @@ export function WritingPane({ presentation, onOpenCitation }: {
           <div className="no-drag">{switcher}</div>
           <span className="spacer" />
           <div className="toolbar-group glass no-drag">
+            <IconButton icon="sparkles.rectangle.stack" size={17} label={askAgentLabel} onClick={() => void askAgent()} />
             <IconButton icon="square.and.pencil" size={17} label={t('New Writing')} onClick={() => void createWriting()} />
             <IconButton icon="ellipsis.circle" size={17} label={t('More')} onClick={(event) => void showMore(event.currentTarget)} />
           </div>
@@ -248,7 +273,8 @@ export function WritingPane({ presentation, onOpenCitation }: {
         />
       )}
       {current && <WritingEchoStrip key={current.id} echoes={echoes} writingId={current.id} onOpenCitation={onOpenCitation}
-        onInsert={(markdown) => { dispatchWritingCommand({ type: 'insert-citation', markdown }) }} />}
+        onInsert={(markdown) => { dispatchWritingCommand({ type: 'insert-citation', markdown }) }}
+        onAskAgent={(withEchoes) => void askAgent(withEchoes)} />}
       <div className="writing-footer">
         {snapshot.writingError ? <span className="error">{snapshot.writingError}</span> : (
           <>

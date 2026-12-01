@@ -8,8 +8,10 @@ import { IconButton, Spinner } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 import { NoteMarkdown } from '../ui/NoteMarkdown'
 import { WritingPane } from '../writing/WritingPane'
+import { AgentPane } from '../agent/AgentPane'
+import type { AgentCitation } from '../../shared/agent'
 
-export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, selection, focusedNoteId, onFocusHandled, onCreateNote, onOpenNoteAnchor, onOpenWriting, onCreateWritingAbout, onOpenCitation, learning, hasNewEchoes }: {
+export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, selection, focusedNoteId, onFocusHandled, onCreateNote, onOpenNoteAnchor, onOpenWriting, onCreateWritingAbout, onOpenCitation, onQuoteAgentCitation, learning, hasNewEchoes }: {
   collapsed: boolean
   paper?: Paper
   itemTypes: ItemTypeResolution
@@ -26,6 +28,7 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
   learning: React.ReactNode
   hasNewEchoes: boolean
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
+  onQuoteAgentCitation?: (citation: AgentCitation) => void
 }): JSX.Element {
   const { t, snapshot } = useApp()
   return (
@@ -36,7 +39,7 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
       {/* Native Freddie's macOS tab bar (df77441): flat titles between dividers, the selected
           one semibold and underlined; each reserves its semibold width so tabs stay put. */}
       <div className="inspector-tabs" role="tablist" aria-label={t('Inspector')}>
-        {([['paper', t('Paper')], ['writing', t('Writing')], ['learning', t('Echoes')]] as const).map(([value, title]) => {
+        {([['paper', t('Paper')], ['writing', t('Writing')], ['learning', t('Echoes')], ['agent', t('Agent')]] as const).map(([value, title]) => {
           const badge = value === 'learning' && hasNewEchoes
           return <button key={value} type="button" role="tab" aria-selected={mode === value} className={mode === value ? 'selected' : ''}
             aria-label={badge ? `${title}, ${t('New echoes')}` : title} onClick={() => onMode(value)}>
@@ -61,6 +64,8 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
         )
       ) : mode === 'learning' ? (
         <div className="inspector-scroll">{learning ?? <div className="echoes-empty secondary">{t('No Paper Selected')}</div>}</div>
+      ) : mode === 'agent' ? (
+        <AgentPane presentation="inspector" activePaper={paper} onOpenCitation={onOpenCitation} onQuoteInWriting={onQuoteAgentCitation} />
       ) : (
         <WritingPane presentation="inspector" onOpenCitation={onOpenCitation} />
       )}

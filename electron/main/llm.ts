@@ -121,6 +121,17 @@ export async function resolveLearningRoute(store: FreddieStore, secrets: SecretS
   return undefined
 }
 
+/** The research agent's model, then the reading assistant's, the HTML and the PDF model, as
+ * native `resolveAgentRoute`. Reports the first failure when none works. */
+export async function resolveAgentRoute(store: FreddieStore, secrets: SecretStore, t: Translator): Promise<ResolvedRoute> {
+  const settings = store.database.settings
+  let firstError: unknown
+  for (const id of new Set([settings.agentModelId, settings.assistantModelId, settings.htmlModelId, settings.pdfModelId].filter((value): value is string => Boolean(value)))) {
+    try { return await resolveModelRoute(id, store, secrets, t) } catch (error) { firstError ??= error }
+  }
+  throw firstError ?? new RouteError(t('Choose a research agent model in Settings first.'))
+}
+
 export function routeFor(provider: { id: string; name: string; baseURL: string; apiStyle: LLMAPIStyle }, model: Pick<ModelProfile, 'id' | 'modelName' | 'temperature' | 'topP' | 'maxTokens' | 'thinkingMode' | 'reasoningEffort'>, apiKey: string): ResolvedRoute {
   return {
     providerId: provider.id,

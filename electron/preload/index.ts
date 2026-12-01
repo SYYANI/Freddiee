@@ -16,7 +16,7 @@ function readRoute(): WindowRoute {
   const argument = process.argv.find((value) => value.startsWith('--freddie-route='))
   try {
     const route = JSON.parse(argument?.slice('--freddie-route='.length) ?? '{}') as WindowRoute
-    if (['main', 'settings', 'writing', 'about'].includes(route.kind)) return route
+    if (['main', 'settings', 'writing', 'about', 'agent'].includes(route.kind)) return route
   } catch {
     // Fall through to the main window.
   }
@@ -101,7 +101,24 @@ const api: FreddieAPI = {
     latestOpenQuestion: (paperIds) => invoke('learning:latest-open-question', paperIds),
     dismiss: (context, paperId, id) => invoke('learning:dismiss', context, paperId, id),
     forget: (paperId, id) => invoke('learning:forget', paperId, id),
+    setResolved: (paperId, itemId, resolved) => invoke('learning:set-resolved', paperId, itemId, resolved),
     onChange: (listener) => subscribe('learning:changed', listener)
+  },
+  agent: {
+    state: () => invoke('agent:state'),
+    onState: (listener) => subscribe('agent:state', listener),
+    onPartial: (listener) => subscribe('agent:partial', listener),
+    launch: (request) => invoke('agent:launch', request),
+    send: (prompt) => invoke('agent:send', prompt),
+    cancel: () => invoke('agent:cancel'),
+    select: (threadId) => invoke('agent:select', threadId),
+    newThread: () => invoke('agent:new'),
+    rename: (threadId, title) => invoke('agent:rename', threadId, title),
+    remove: (threadId) => invoke('agent:remove', threadId),
+    clearPendingSeed: () => invoke('agent:clear-seed'),
+    focusComposer: () => invoke('agent:focus'),
+    openWindow: () => invoke('agent:open-window'),
+    closeWindow: () => invoke('agent:close-window')
   },
   assistant: {
     run: (request) => invoke('assistant:run', request),

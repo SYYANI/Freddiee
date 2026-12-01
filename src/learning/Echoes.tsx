@@ -29,6 +29,8 @@ export interface EchoActions {
   onQuote?: (event: LearningEvent) => void
   /** Starts a paragraph about the concept a card was offered for. */
   onWriteAbout?: (concept: string, event: LearningEvent) => void
+  /** Takes the echoes to the research agent, compared with what is on screen. */
+  onAskAgent?: (echoes: LearningEcho[]) => void
 }
 
 function usePaperTitle(currentPaperId?: string): (event: LearningEvent) => string {
@@ -90,6 +92,7 @@ function useEchoMenu(context: { paperId: string } | { writingId: string }, actio
     const items: MenuItemSpec[] = [{ id: 'open', label: t('Open in Paper'), enabled: Boolean(paper) }]
     if (actions.onQuote && event.quote) items.push({ id: 'quote', label: t('Quote in Writing'), enabled: Boolean(paper) })
     if (actions.onWriteAbout && echo.conceptName) items.push({ id: 'write', label: t('Write About It') })
+    if (actions.onAskAgent) items.push({ id: 'agent', label: t('Ask Agent…') })
     items.push({ type: 'separator' }, { id: 'dismiss', label: t('Not Related') }, { id: 'delete', label: t('Delete Record') })
     const choice = await popupMenu(items, anchor)
     try {
@@ -104,6 +107,10 @@ function useEchoMenu(context: { paperId: string } | { writingId: string }, actio
       if (choice === 'write' && echo.conceptName) {
         actions.onOpened?.([event.subject])
         actions.onWriteAbout?.(echo.conceptName, event)
+      }
+      if (choice === 'agent') {
+        actions.onOpened?.([event.subject])
+        actions.onAskAgent?.([echo])
       }
       // Not Related only quiets the card here; deleting removes the record everywhere.
       if (choice === 'dismiss') await window.freddie.learning.dismiss(context, event.paperID, event.id)
@@ -236,6 +243,7 @@ export function EchoFan({ echoes, anchor, paperId, onClose, ...actions }: EchoAc
     <div className="echo-fan-actions">
       <Button small prominent onClick={() => { onClose(); actions.onOpenCitation(echoCitation(selected.event), undefined, selected.event.quote) }}>{t('Open in Paper')}</Button>
       {selected.event.quote && actions.onQuote && <Button small onClick={quote}>{t('Quote in Writing')}</Button>}
+      {actions.onAskAgent && <Button small onClick={() => { onClose(); actions.onAskAgent?.(echoes) }}>{t('Ask Agent')}</Button>}
       <span className="spacer" />
       <MoreButton onClick={(element) => void menu(element)} />
     </div>
@@ -271,11 +279,12 @@ function storedCollapsed(): boolean {
 
 /** Below the writing editor: passages that relate to the paragraph being written. A card
  * can be dragged into the writing or inserted after the caret's paragraph. */
-export function WritingEchoStrip({ echoes, writingId, onOpenCitation, onInsert }: {
+export function WritingEchoStrip({ echoes, writingId, onOpenCitation, onInsert, onAskAgent }: {
   echoes: LearningEcho[]
   writingId: string
   onOpenCitation: EchoActions['onOpenCitation']
   onInsert: (markdown: string) => void
+  onAskAgent?: (echoes: LearningEcho[]) => void
 }): JSX.Element | null {
   const { t, snapshot } = useApp()
   const [collapsed, setCollapsed] = useState(storedCollapsed)
@@ -310,13 +319,18 @@ export function WritingEchoStrip({ echoes, writingId, onOpenCitation, onInsert }
       alertError(t('Unable to Update Learning Record'), errorText(error), t('OK')))
   }
   return <div className="writing-echo-strip">
-    <button type="button" className="writing-echo-header" aria-expanded={!collapsed} onClick={toggle}
-      aria-label={`${t('Echoes')}, ${collapsed ? t('Collapsed') : t('Expanded')}`}>
-      <Icon name="dot.radiowaves.left.and.right" size={12} />
-      <span>{t('Echoes')}</span>
-      {collapsed && <span>{echoes.length}</span>}
-      <Icon name="chevron.down" size={10} className={collapsed ? 'collapsed' : ''} />
-    </button>
+    <div className="writing-echo-header-row">
+      <button type="button" className="writing-echo-header" aria-expanded={!collapsed} onClick={toggle}
+        aria-label={`${t('Echoes')}, ${collapsed ? t('Collapsed') : t('Expanded')}`}>
+        <Icon name="dot.radiowaves.left.and.right" size={12} />
+        <span>{t('Echoes')}</span>
+        {collapsed && <span>{echoes.length}</span>}
+        <Icon name="chevron.down" size={10} className={collapsed ? 'collapsed' : ''} />
+      </button>
+      {onAskAgent && <button type="button" className="plain-icon accent" title={t('Ask Agent')} aria-label={t('Ask Agent')} onClick={() => onAskAgent(echoes)}>
+        <Icon name="sparkles.rectangle.stack" size={12} />
+      </button>}
+    </div>
     {!collapsed && <div className="writing-echo-items">
       {echoes.map((echo) => <EchoCard key={echo.event.subject} echo={echo} compact help={t('Drag a card into the writing to quote it')}
         paperTitle={paperOf(echo.event)?.title ?? t('Deleted Paper')} draggable

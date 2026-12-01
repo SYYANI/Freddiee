@@ -1,5 +1,6 @@
 import type { LearningEcho, LearningOpenQuestion, LearningQuery, LearningRecall } from './learning'
 import type { HomeOpenQuestion } from './home'
+import type { AgentLaunchRequest, AgentState } from './agent'
 // Domain and IPC contracts shared by the main process, preload bridge, and renderer.
 // The shapes mirror the native Freddie SwiftData models so both apps describe a
 // library the same way.
@@ -22,7 +23,7 @@ export type AttachmentSource =
 
 export type ReaderMode = 'html' | 'pdf' | 'bilingualPDF' | 'translatedPDF'
 export type TranslationDisplayMode = 'original' | 'bilingual' | 'translated'
-export type InspectorMode = 'paper' | 'learning' | 'writing'
+export type InspectorMode = 'paper' | 'learning' | 'writing' | 'agent'
 export type ReaderAppearance = 'default' | 'paper'
 export type AppLanguage = 'system' | 'en' | 'zh-Hans'
 export type TargetLanguageCode = 'EN' | 'zh-CN'
@@ -175,6 +176,11 @@ export interface AppSettings {
   /** Organizes learning records; the reading assistant's model when unset. */
   learningModelId?: string
   learningAutoOrganize: boolean
+  /** The research agent's model; the reading assistant's when unset. */
+  agentModelId?: string
+  /** Lets the research agent use server-side web search. Off unless turned on for the agent:
+   * it sends far more of the reader's own material than the reading assistant. */
+  agentWebSearch: boolean
   /** Shows the optional arXiv LaTeX source translation route in the reader. */
   latexTranslationEnabled: boolean
   inspectorCollapsed: boolean
@@ -472,9 +478,10 @@ export type MenuAction =
   | 'toggle-inspector'
   | 'toggle-sidebar'
   | 'delete-paper'
+  | 'open-agent'
 
 export interface WindowRoute {
-  kind: 'main' | 'settings' | 'writing' | 'about'
+  kind: 'main' | 'settings' | 'writing' | 'about' | 'agent'
   settingsTab?: string
   /** A model whose Advanced Parameters the Models tab opens on. */
   settingsModelId?: string
@@ -563,7 +570,27 @@ export interface FreddieAPI {
     latestOpenQuestion(paperIds: string[]): Promise<HomeOpenQuestion | null>
     dismiss(context: { paperId: string } | { writingId: string }, paperId: string, id: string): Promise<void>
     forget(paperId: string, id: string): Promise<void>
+    /** Marks an open question resolved by the reader. */
+    setResolved(paperId: string, itemId: string, resolved: boolean): Promise<void>
     onChange(listener: () => void): () => void
+  }
+  agent: {
+    state(): Promise<AgentState>
+    onState(listener: (state: AgentState) => void): () => void
+    /** The answer streamed so far in the running turn. */
+    onPartial(listener: (markdown: string) => void): () => void
+    /** Starts from a surface: a new thread (or the current one) with its context, and runs the prompt when there is one. */
+    launch(request: AgentLaunchRequest): Promise<void>
+    send(prompt: string): Promise<void>
+    cancel(): Promise<void>
+    select(threadId: string): Promise<void>
+    newThread(): Promise<void>
+    rename(threadId: string, title: string): Promise<void>
+    remove(threadId: string): Promise<void>
+    clearPendingSeed(): Promise<void>
+    focusComposer(): Promise<void>
+    openWindow(): Promise<void>
+    closeWindow(): Promise<void>
   }
   assistant: {
     run(request: AssistantRequest): Promise<void>

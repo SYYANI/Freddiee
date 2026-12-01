@@ -42,6 +42,9 @@ export function echoTerms(text: string): Map<string, string> {
   return terms
 }
 
+/** A screen, a paragraph being written, or (for the research agent) a free-text question. */
+export type EchoMatchQuery = LearningQuery | { text: string; limit: number }
+
 const priorities = { highlight: 0, translation: 1, explanation: 2, citation: 3, question: 4, note: 5 }
 export const echoThreshold = 0.4
 const conceptScore = 0.6
@@ -87,10 +90,11 @@ export class LearningEchoIndex {
   /** The past actions most related to the query, best first, as native
    * `LearningEchoIndex.echoes`. `similarity` adds at most 0.1 by meaning: it orders near
    * ties and can lift a borderline match, never an unrelated one. */
-  async match(query: LearningQuery, excluded: ReadonlySet<string>, similarity?: SentenceSimilarity): Promise<LearningEcho[]> {
+  async match(query: EchoMatchQuery, excluded: ReadonlySet<string>, similarity?: SentenceSimilarity): Promise<LearningEcho[]> {
     const reading = 'paperId' in query
-    const text = (reading ? query.blocks.map((block) => block.text).join('\n') : query.paragraph).trim()
-    if (!text || !this.entries.length || (!reading && Array.from(text).length < 12)) return []
+    const writing = 'writingId' in query
+    const text = (reading ? query.blocks.map((block) => block.text).join('\n') : writing ? query.paragraph : query.text).trim()
+    if (!text || !this.entries.length || (writing && Array.from(text).length < 12)) return []
     const terms = echoTerms(text)
     const onScreen = compact(text)
     const conceptNames = new Map(conceptsMentionedIn(text, this.concepts, 8).map((concept) => [concept.id, concept.name]))
@@ -102,7 +106,7 @@ export class LearningEchoIndex {
       if (excluded.has(event.subject)) continue
       if (reading && event.paperID === query.paperId.toUpperCase() && event.pageIndex !== undefined &&
         (!event.attachmentID || event.attachmentID === query.attachmentId.toUpperCase()) && query.pageIndices.includes(event.pageIndex)) continue
-      if (!reading && event.kind === 'citation' && event.writingID === query.writingId.toUpperCase()) continue
+      if (writing && event.kind === 'citation' && event.writingID === query.writingId.toUpperCase()) continue
       // Already on screen, or already in the paragraph being written.
       if (quote.length >= 12 && onScreen.includes(quote)) continue
 
@@ -155,12 +159,12 @@ export class LearningEchoIndex {
       best.set(key, candidate)
     }
     let found = [...best.values()].sort((a, b) => b.score - a.score || b.event.occurredAt.localeCompare(a.event.occurredAt))
-    if (reading) {
-      found = found.slice(0, echoLimit)
+    if (!writing) {
+      found = found.slice(0, reading ? echoLimit : query.limit)
     } else {
       // A passage the writing already quotes elsewhere is not news.
-      const writing = compact(query.fullText)
-      found = found.slice(0, 8).filter(({ entry }) => entry.quote.length < 12 || !writing.includes(entry.quote)).slice(0, echoLimit)
+      const written = compact(query.fullText)
+      found = found.slice(0, 8).filter(({ entry }) => entry.quote.length < 12 || !written.includes(entry.quote)).slice(0, echoLimit)
     }
     // The paragraph sharing most of its words, or naming its concept, gets the mark.
     const blocks = reading ? query.blocks.map((block) => ({ ...block, terms: echoTerms(block.text), name: normalizedName(block.text) })) : []

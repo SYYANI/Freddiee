@@ -25,6 +25,7 @@
 | `PaperDigestExportPolicy` | `shared/digest.ts` with the same template and placeholders |
 | `LibrarySyncController` / `LibrarySyncFiles` / `LibrarySyncMerge`, Settings → Sync | `electron/main/sync/` with the same protocol, byte-identical documents and merge rules; Settings → Sync |
 | `TranslationActivityCapsule`, toasts, setup notice | Same overlays |
+| `ResearchAgentCenter` / `Orchestrator` / `Toolkit` / `Store`, `ResearchAgentPaneView`, Agent window | `AgentService`, `agentToolkit.ts`, `agentStore.ts`, `passageIndex.ts`; `AgentPane` in the Inspector's Agent tab and the Agent window, same entry points, prompts and citation rules |
 | `Localizable.xcstrings` (en, zh-Hans) | The catalog is reused as `shared/locales/zh-Hans.json` |
 | `PaperTheme` Paper Tone, light-only interface | Same colors and PDF color matrix, light-only |
 

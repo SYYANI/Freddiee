@@ -338,6 +338,14 @@ function ReaderTab(): JSX.Element {
           <Switch label={t('Organize learning records automatically')} checked={settings.learningAutoOrganize} onChange={(value) => save({ learningAutoOrganize: value })} />
         </FormRow>
       </FormSection>
+      <FormSection title={t('Research Agent')}>
+        <FormRow label={t('Model')}>
+          <MenuPicker label={t('Research Agent Model')} value={settings.agentModelId ?? ''} onChange={(value) => save({ agentModelId: value || undefined })} options={[{ value: '', title: t('Use Reading Assistant Model') }, ...choices]} />
+        </FormRow>
+        <FormRow label={t('Web Search')} help={t('The model may use your notes and draft excerpts in its search queries.')}>
+          <Switch label={t('Web Search')} checked={settings.agentWebSearch} onChange={(value) => save({ agentWebSearch: value })} />
+        </FormRow>
+      </FormSection>
     </div>
   )
 }

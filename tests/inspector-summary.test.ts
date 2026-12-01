@@ -52,12 +52,14 @@ describe('inspector tabs', () => {
     const onMode = vi.fn()
     await render({ hasNewEchoes: true, onMode })
     const tabs = [...container.querySelectorAll<HTMLButtonElement>('.inspector-tabs [role="tab"]')]
-    expect(tabs.map((tab) => tab.querySelector('.inspector-tab-title > span:not(.sizer):not(.inspector-tab-badge)')?.textContent)).toEqual(['Paper', 'Writing', 'Echoes'])
-    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false'])
+    expect(tabs.map((tab) => tab.querySelector('.inspector-tab-title > span:not(.sizer):not(.inspector-tab-badge)')?.textContent)).toEqual(['Paper', 'Writing', 'Echoes', 'Agent'])
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false'])
     expect(tabs[2].querySelector('.inspector-tab-badge')).not.toBeNull()
     expect(container.querySelector('.segmented')).toBeNull()
     await act(async () => tabs[2].click())
     expect(onMode).toHaveBeenCalledWith('learning')
+    await act(async () => tabs[3].click())
+    expect(onMode).toHaveBeenCalledWith('agent')
   })
 })
 

@@ -37,6 +37,9 @@ const extraZhHans: Record<string, string> = {
   'This paper has no abstract to translate.': '这篇论文没有可翻译的摘要。',
   'Enter an API key first.': '请先输入 API 密钥。',
   'Start writing…': '开始写作…',
+  'Switch Conversation': '切换对话',
+  Conversations: '对话',
+  'Settings…': '设置…',
   'Import Library from Freddie for macOS…': '从 Freddie for macOS 导入资料库…',
   'Import Library from Freddie for macOS?': '从 Freddie for macOS 导入资料库？',
   'Papers, notes, folders, translations, reading positions and writings are copied from the native app. Papers already in this library are skipped, and the native library is not changed. API keys are not copied.':

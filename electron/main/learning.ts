@@ -9,7 +9,7 @@ import { atomicWriteFile } from './files'
 import { LearningEchoIndex } from './learningEchoes'
 import {
   applyPatch, conceptRenames, conceptsMentionedIn, editItem, emptyRecord, encodeRecord, knownConceptNames, latestRevisions, learningConcepts,
-  openQuestions, organizerBatches, organizerMessages, parsePatch, parseRecord, pendingEvents, swiftDate
+  openQuestions, organizerBatches, organizerMessages, parsePatch, parseRecord, pendingEvents, setResolved, swiftDate
 } from './learningRecords'
 import { requestFor, type CompletionRequest, type CompletionResponse, type ResolvedRoute } from './llm'
 import type { AnnotationStore } from './annotations'
@@ -438,6 +438,33 @@ export class LearningService {
     await this.initialize()
     const record = this.records.get(paperID)
     return record ? openQuestions(record, logEvents(this.logs.get(paperID)?.lines ?? [])) : []
+  }
+
+  /** For the research agent: every event (older revisions included, for organized entries
+   * that cite them) and the readable records. Read-only. */
+  async agentMemory(): Promise<{ events: LearningEvent[]; records: PaperLearningRecord[] }> {
+    await this.initialize()
+    return { events: [...this.logs.values()].flatMap((log) => logEvents(log.lines)), records: this.readableRecords() }
+  }
+
+  /** Past actions related to free text, as native `LearningEchoIndex.echoes(for:limit:)`; no
+   * echo dismissals apply, since the reader asked. */
+  async memoryEchoes(text: string, limit = 6): Promise<LearningEcho[]> {
+    await this.initialize()
+    return this.ensureLibrary().index.match({ text, limit }, new Set(), this.similarity)
+  }
+
+  /** Marks a question resolved (or not) by the reader; the organizer no longer changes it. */
+  async setResolved(paperId: string, itemId: string, resolved: boolean): Promise<void> {
+    await this.initialize()
+    await this.serialize(async () => {
+      const record = this.records.get(paperId.toUpperCase())
+      if (!record) return
+      const next = structuredClone(record)
+      if (!setResolved(next, itemId, resolved)) return
+      await this.saveRecord(next)
+      this.changed()
+    })
   }
 
   /** Read-only lookup for Home: returns the newest unresolved question across `paperIds` without marking any paper opened. */
