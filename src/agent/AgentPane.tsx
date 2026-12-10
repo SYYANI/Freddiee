@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { AgentCitation, AgentOpenQuestionRef, AgentProgress, AgentSeedContext, AgentState, AgentStep, AgentThreadSummary, AgentToolKind, AgentTurn, AgentWebSource } from '../../shared/agent'
+import { agentThreadGroups, type AgentCitation, type AgentOpenQuestionRef, type AgentProgress, type AgentSeedContext, type AgentSelectionSeed, type AgentState, type AgentStep, type AgentThreadGroup, type AgentThreadSummary, type AgentToolKind, type AgentTurn, type AgentWebSource } from '../../shared/agent'
 import type { Paper } from '../../shared/types'
 import { citationDestination } from '../../shared/writing'
 import { formatDate, useApp } from '../app/context'
@@ -39,8 +39,8 @@ export function AgentPane({ presentation, activePaper, wide = false, onOpenCitat
   if (presentation === 'inspector' && state.windowOpen) {
     return (
       <EmptyState prominence="pane" icon="sparkles.rectangle.stack" iconLabel={t('Agent in a Separate Window')}>
-        <Button prominent onClick={() => void window.freddie.agent.openWindow()}>{t('Show Window')}</Button>
         <Button onClick={() => void window.freddie.agent.closeWindow()}>{t('Move Back Here')}</Button>
+        <Button prominent onClick={() => void window.freddie.agent.openWindow()}>{t('Show Window')}</Button>
       </EmptyState>
     )
   }
@@ -48,11 +48,19 @@ export function AgentPane({ presentation, activePaper, wide = false, onOpenCitat
   const title = (summary?: Pick<AgentThreadSummary, 'title'> | null): string => summary?.title.trim() || t('New Conversation')
   const current = state.currentThread
   const currentSummary = current ? state.threads.find((summary) => summary.id === current.id) ?? null : null
+  const groups = agentThreadGroups(state.threads)
+  // One group needs no heading: the list is already about it.
+  const showsGroupTitles = groups.length > 1
+  const groupTitle = (group: AgentThreadGroup): string => group.kind === 'library' ? t('Whole Library')
+    : group.title ?? (group.kind === 'paper' ? t('Untitled Paper') : t('Untitled Writing'))
 
   const showThreadMenu = async (anchor: HTMLElement): Promise<void> => {
     const choice = await popupMenu([
       ...(state.threads.length
-        ? [...state.threads.map((summary) => ({ id: summary.id, label: title(summary), type: 'checkbox' as const, checked: summary.id === current?.id })), { type: 'separator' as const }]
+        ? [...groups.flatMap((group, index) => [
+          ...(showsGroupTitles ? [...(index > 0 ? [{ type: 'separator' as const }] : []), { label: groupTitle(group), type: 'header' as const }] : []),
+          ...group.threads.map((summary) => ({ id: summary.id, label: title(summary), type: 'checkbox' as const, checked: summary.id === current?.id }))
+        ]), { type: 'separator' as const }]
         : [{ id: '__none', label: t('No Saved Conversations'), enabled: false }, { type: 'separator' as const }]),
       { id: '__new', label: t('New Conversation') }
     ], anchor)
@@ -99,13 +107,18 @@ export function AgentPane({ presentation, activePaper, wide = false, onOpenCitat
       <div className="agent-body">
         {sidebar && (
           <nav className="agent-thread-list" aria-label={t('Conversations')}>
-            {state.threads.map((summary) => (
-              <button key={summary.id} type="button" className={`agent-thread-row ${summary.id === current?.id ? 'selected' : ''}`}
-                onClick={() => void window.freddie.agent.select(summary.id)}
-                onContextMenu={(event) => { event.preventDefault(); void showMore(summary, { x: event.clientX, y: event.clientY }) }}>
-                <span className="agent-thread-title">{title(summary)}</span>
-                <ThreadDate value={summary.updatedAt} />
-              </button>
+            {groups.map((group) => (
+              <div key={group.key} className="agent-thread-group" role="group" aria-label={showsGroupTitles ? groupTitle(group) : undefined}>
+                {showsGroupTitles && <div className="agent-thread-group-title" title={groupTitle(group)}>{groupTitle(group)}</div>}
+                {group.threads.map((summary) => (
+                  <button key={summary.id} type="button" className={`agent-thread-row ${summary.id === current?.id ? 'selected' : ''}`}
+                    onClick={() => void window.freddie.agent.select(summary.id)}
+                    onContextMenu={(event) => { event.preventDefault(); void showMore(summary, { x: event.clientX, y: event.clientY }) }}>
+                    <span className="agent-thread-title">{title(summary)}</span>
+                    <ThreadDate value={summary.updatedAt} />
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
         )}
@@ -211,7 +224,6 @@ function Conversation({ state, presentation, activePaper, onOpenCitation, onQuot
               </div>
             </div>
           )}
-          {state.pendingSeed && !state.running && <SeedCard seed={state.pendingSeed} />}
           {state.running && <LiveTurn state={state} />}
           {state.error && (
             <div className="agent-error" role="alert">
@@ -221,6 +233,7 @@ function Conversation({ state, presentation, activePaper, onOpenCitation, onQuot
           )}
         </div>
       </div>
+      {state.pendingSeed && <ComposerContext seed={state.pendingSeed} />}
       <div className="agent-composer">
         <textarea
           ref={composer}
@@ -255,23 +268,108 @@ function Starter({ prompt, onClick }: { prompt: string; onClick: (prompt: string
   )
 }
 
-/** The context the next question will carry: the context itself stands in for a label. */
-function SeedCard({ seed }: { seed: AgentSeedContext }): JSX.Element | null {
+/** What goes with the next message, just above the input box (native `composerContext`): the
+ * context of the entry it was launched from, passages the reader collected, and the part of an
+ * answer being followed up. Collected passages fold into one chip that counts them. */
+function ComposerContext({ seed }: { seed: AgentSeedContext }): JSX.Element | null {
   const { t } = useApp()
+  const [expanded, setExpanded] = useState(false)
   const nonEmpty = (value?: string): string | undefined => value?.trim() || undefined
   const lines = nonEmpty(seed.selectionQuote) ? [seed.selectionQuote!]
     : seed.echoes.length ? seed.echoes.slice(0, 2).flatMap((echo) => nonEmpty(echo.userText) ?? nonEmpty(echo.quote) ?? nonEmpty(echo.conceptName) ?? [])
       : nonEmpty(seed.openQuestion?.question) ? [seed.openQuestion!.question]
         : nonEmpty(seed.writingParagraph) ? [seed.writingParagraph!] : []
-  if (!lines.length) return null
+  const collected = seed.collectedSelections ?? []
+  const excerpt = nonEmpty(seed.followUpExcerpt)
+  if (!lines.length && !collected.length && !excerpt) return null
   return (
-    <div className="agent-seed">
-      <div className="agent-seed-lines">{lines.map((line, index) => <p key={index}>{line}</p>)}</div>
-      <button type="button" className="plain-icon" title={t('Remove')} aria-label={t('Remove')} onClick={() => void window.freddie.agent.clearPendingSeed()}>
-        <Icon name="xmark" size={11} />
-      </button>
+    <div className="agent-composer-context">
+      {lines.length > 0 && (
+        <div className="agent-context-line">
+          <div className="agent-context-quote">{lines.map((line, index) => <p key={index}>{line}</p>)}</div>
+          <RemoveButton onClick={() => void window.freddie.agent.clearLaunchContext()} />
+        </div>
+      )}
+      {(collected.length > 0 || excerpt) && (
+        <div className="agent-context-chips">
+          {collected.length > 0 && (
+            <button type="button" className="agent-context-chip" aria-expanded={expanded}
+              title={t('Passages set aside for the next question. Option-click Ask Agent in the selection bar to add more.')}
+              onClick={() => setExpanded(!expanded)}>
+              <Icon name="text.quote" size={11} />
+              <span>{t('%lld passages', collected.length)}</span>
+              <Icon name={expanded ? 'chevron.up' : 'chevron.down'} size={9} weight={2.6} className="secondary" />
+            </button>
+          )}
+          {excerpt && (
+            <span className="agent-context-chip follow-up" title={excerpt} aria-label={t('Following up on “%@”', excerpt)}>
+              <Icon name="arrowshape.turn.up.left" size={11} className="secondary" />
+              <span className="agent-context-chip-text">“{excerpt}”</span>
+              <RemoveButton onClick={() => void window.freddie.agent.clearFollowUp()} />
+            </span>
+          )}
+        </div>
+      )}
+      {expanded && collected.length > 0 && <CollectedPassages collected={collected} onEmptied={() => setExpanded(false)} />}
     </div>
   )
+}
+
+function CollectedPassages({ collected, onEmptied }: { collected: AgentSelectionSeed[]; onEmptied: () => void }): JSX.Element {
+  return (
+    <div className="agent-collected-list">
+      {collected.map((selection) => (
+        <div key={selection.id} className="agent-context-line">
+          <div className="agent-context-quote">
+            <p className="agent-collected-quote">{selection.quote}</p>
+            <p className="agent-collected-paper">{selection.paperTitle}</p>
+          </div>
+          <RemoveButton onClick={() => {
+            if (collected.length === 1) onEmptied()
+            void window.freddie.agent.removeCollected(selection.id)
+          }} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function RemoveButton({ onClick }: { onClick: () => void }): JSX.Element {
+  const { t } = useApp()
+  return (
+    <button type="button" className="plain-icon" title={t('Remove')} aria-label={t('Remove')} onClick={onClick}>
+      <Icon name="xmark" size={11} />
+    </button>
+  )
+}
+
+/** What a question was attached to: part of an earlier answer, collected passages. */
+function TurnAttachments({ seed }: { seed?: AgentSeedContext }): JSX.Element | null {
+  const { t } = useApp()
+  const excerpt = seed?.followUpExcerpt?.trim()
+  const collected = seed?.collectedSelections?.length ?? 0
+  if (!excerpt && !collected) return null
+  return (
+    <div className="agent-turn-attachments">
+      {excerpt && <p className="agent-context-quote" aria-label={t('Following up on “%@”', excerpt)}>{excerpt}</p>}
+      {collected > 0 && <span className="agent-turn-collected"><Icon name="text.quote" size={11} />{t('%lld passages', collected)}</span>}
+    </div>
+  )
+}
+
+/** Right-click on an answer: copy, or follow up on exactly the selected part. */
+async function answerContextMenu(event: React.MouseEvent<HTMLElement>, t: ReturnType<typeof useApp>['t']): Promise<void> {
+  const selection = window.getSelection()
+  const text = selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode) ? selection.toString().trim() : ''
+  if (!text) return
+  event.preventDefault()
+  const choice = await popupMenu([
+    { id: 'copy', label: t('Copy') },
+    { type: 'separator' },
+    { id: 'follow-up', label: t('Follow Up on This') }
+  ], { x: event.clientX, y: event.clientY })
+  if (choice === 'copy') await window.freddie.shell.copyText(text)
+  if (choice === 'follow-up') await window.freddie.agent.followUp(text)
 }
 
 function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
@@ -284,11 +382,17 @@ function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
   const openLink = useCallback((destination: string, title?: string) => {
     onOpenCitation(destination, title, quotes.get(destination.split(' ')[0]) ?? title)
   }, [onOpenCitation, quotes])
+  const { t } = useApp()
   return (
     <section className="agent-turn">
+      <TurnAttachments seed={turn.seed} />
       <div className="agent-prompt selectable">{turn.prompt}</div>
       {turn.steps.length > 0 && <Steps steps={turn.steps} />}
-      {turn.answerMarkdown && <NoteMarkdown markdown={turn.answerMarkdown} className="agent-answer selectable" onCitation={openLink} />}
+      {turn.answerMarkdown && (
+        <div onContextMenu={(event) => void answerContextMenu(event, t)}>
+          <NoteMarkdown markdown={turn.answerMarkdown} className="agent-answer selectable" onCitation={openLink} />
+        </div>
+      )}
       {turn.warnings.map((warning, index) => <div key={index} className="agent-warning">{warning}</div>)}
       {turn.openQuestionRef && <ResolveQuestion question={turn.openQuestionRef} />}
       {turn.citations.length > 0 && <Citations turn={turn} onOpenCitation={onOpenCitation} onQuoteInWriting={onQuoteInWriting} />}

@@ -257,9 +257,9 @@ function GettingStarted(): JSX.Element {
             </FieldRow>
             <div><button type="button" className="link-button small" onClick={() => void window.freddie.shell.openExternal(descriptor.keyPage)}>{t('Get an API Key')}</button></div>
             <div className="button-row">
+              {ready && <Button disabled={running} onClick={() => { setAPIKey(''); setStatus(null); setShowForm(false) }}>{t('Cancel')}</Button>}
               <Button prominent disabled={running || (!apiKey.trim() && !hasStoredKey)} onClick={() => void runQuickSetup()}>{running ? t('Testing connection...') : t('Test and Use for Translation')}</Button>
               {running && <Spinner />}
-              {ready && <Button disabled={running} onClick={() => { setAPIKey(''); setStatus(null); setShowForm(false) }}>{t('Cancel')}</Button>}
             </div>
             <StatusLabel message={status} />
           </div>
@@ -463,14 +463,14 @@ function DigestTab(): JSX.Element {
         </FormRow>
         <FormRow>
           <div className="button-row">
-            <Button prominent onClick={async () => {
-              const path = await window.freddie.settings.chooseDirectory('digest')
-              if (path) setStatus(t('Export directory saved.'))
-            }}>{t('Choose Folder')}</Button>
             <Button destructive disabled={!settings.digestExportDirectory} onClick={() => {
               save({ digestExportDirectory: undefined })
               setStatus(t('Export directory cleared.'))
             }}>{t('Clear')}</Button>
+            <Button prominent onClick={async () => {
+              const path = await window.freddie.settings.chooseDirectory('digest')
+              if (path) setStatus(t('Export directory saved.'))
+            }}>{t('Choose Folder')}</Button>
           </div>
         </FormRow>
       </FormSection>
@@ -621,7 +621,6 @@ function ProvidersTab(): JSX.Element {
         <FormSection>
           <FormRow stacked>
             <div className="button-row">
-              <Button prominent onClick={() => void saveProvider()}>{t('Save')}</Button>
               <Button onClick={() => apply(selected)}>{t('Reset')}</Button>
               <Button disabled={testing !== null} onClick={() => void test(false)}>{testing === 'basic' ? t('Testing...') : t('Test')}</Button>
               <Button
@@ -631,6 +630,7 @@ function ProvidersTab(): JSX.Element {
               >
                 {testing === 'search' ? t('Testing web search...') : t('Test Web Search')}
               </Button>
+              <Button prominent onClick={() => void saveProvider()}>{t('Save')}</Button>
             </div>
             <StatusLabel message={status} />
             <StatusLabel message={searchStatus} />
@@ -783,9 +783,9 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
         <FormSection>
           <FormRow stacked>
             <div className="button-row">
-              <Button prominent onClick={() => void saveModel()}>{t('Save')}</Button>
               <Button onClick={() => apply(selected)}>{t('Reset')}</Button>
               <Button disabled={testing} onClick={() => void test()}>{testing ? t('Testing...') : t('Test')}</Button>
+              <Button prominent onClick={() => void saveModel()}>{t('Save')}</Button>
             </div>
             {selected?.lastTestedAt && <FormNote>{t('Last tested: %@', formatDate(selected.lastTestedAt, language))}</FormNote>}
             <StatusLabel message={status} />

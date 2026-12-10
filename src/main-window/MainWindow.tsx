@@ -19,7 +19,7 @@ import { ReaderPane } from './ReaderPane'
 import { Inspector } from './Inspector'
 import { AddPaperSheet, ImportProgressView } from './AddPaperSheet'
 import { dispatchWritingCommand, insertCitationText } from '../writing/writingBus'
-import type { AgentCitation, AgentSeedContext } from '../../shared/agent'
+import type { AgentCitation, AgentSeedContext, AgentSelectionSeed } from '../../shared/agent'
 import type { LearningEcho } from '../../shared/learning'
 import { echoLaunch } from '../agent/seeds'
 
@@ -388,6 +388,15 @@ export function MainWindow(): JSX.Element {
     }
   }
 
+  /** Sets a passage aside for the agent. The reader keeps reading and selecting, so the Agent
+   * tab shows the collection without taking the keyboard, and an open Agent window is left where it is. */
+  const collectForAgent = async (selection: Omit<AgentSelectionSeed, 'id'>): Promise<void> => {
+    await window.freddie.agent.collect(selection)
+    if ((await window.freddie.agent.state()).windowOpen) return
+    setInspectorMode('agent')
+    if (settings.inspectorCollapsed) setInspectorCollapsed(false)
+  }
+
   const askAgentAboutEchoes = (echoes: LearningEcho[]): void => {
     if (!echoes.length) return
     const { prompt, seed } = echoLaunch(echoes, selectedPaper, papers, t)
@@ -626,6 +635,7 @@ export function MainWindow(): JSX.Element {
           onOpenCitation={openCitation}
           onQuoteEcho={quoteEcho}
           onLaunchAgent={(prompt, seed) => void launchAgent(prompt, seed)}
+          onCollectForAgent={(selection) => void collectForAgent(selection)}
           onAskAgentAboutEchoes={askAgentAboutEchoes}
           onCreateNote={(asSidenote) => void createNote(asSidenote)}
           onSaveAssistantNote={saveAssistantNote}

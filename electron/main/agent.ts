@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
-  agentEntryPoints, agentToolKinds, defaultThreadTitle, hasExplicitExternalIntent, neutralizeHandles, verifyCitations,
-  type AgentEchoSeed, type AgentEntryPoint, type AgentLaunchRequest, type AgentOpenQuestionRef, type AgentProgress, type AgentSeedContext, type AgentState, type AgentStep, type AgentThread,
+  agentEntryPoints, agentToolKinds, defaultThreadTitle, followUpExcerptLimit, hasExplicitExternalIntent, isEmptySeed, maxCollectedSelections, neutralizeHandles, verifyCitations,
+  type AgentEchoSeed, type AgentSelectionSeed, type AgentEntryPoint, type AgentLaunchRequest, type AgentOpenQuestionRef, type AgentProgress, type AgentSeedContext, type AgentState, type AgentStep, type AgentThread,
   type AgentThreadSummary, type AgentToolKind, type AgentTurn
 } from '../../shared/agent'
 import type { Translator } from '../../shared/i18n'
@@ -357,6 +357,62 @@ export class AgentService {
     this.publish()
   }
 
+  /** Sets a passage aside for the next question instead of asking right away. Collected
+   * passages go with the next message in the open conversation, each as a citable passage;
+   * collecting the same passage twice keeps one. */
+  collect(selection: AgentSelectionSeed): void {
+    const quote = selection.quote.trim()
+    if (!quote) return
+    const seed: AgentSeedContext = this.pendingSeed ?? { entryPoint: 'readerSelection', echoes: [] }
+    const collected = seed.collectedSelections ?? []
+    const duplicate = collected.some((item) => item.paperId === selection.paperId && item.quote.trim() === quote)
+    if (duplicate || collected.length >= maxCollectedSelections) return
+    this.pendingSeed = { ...seed, collectedSelections: [...collected, selection] }
+    this.publish()
+  }
+
+  removeCollected(id: string): void {
+    if (!this.pendingSeed) return
+    const remaining = (this.pendingSeed.collectedSelections ?? []).filter((item) => item.id !== id)
+    const seed = { ...this.pendingSeed, collectedSelections: remaining.length ? remaining : undefined }
+    this.pendingSeed = isEmptySeed(seed) ? undefined : seed
+    this.publish()
+  }
+
+  /** Anchors the next message to part of an earlier answer. */
+  followUp(excerpt: string): void {
+    const trimmed = excerpt.trim()
+    if (!trimmed) return
+    const seed: AgentSeedContext = this.pendingSeed ?? { entryPoint: 'agentPane', echoes: [] }
+    this.pendingSeed = { ...seed, followUpExcerpt: Array.from(trimmed).slice(0, followUpExcerptLimit).join('') }
+    this.focusToken += 1
+    this.publish()
+  }
+
+  clearFollowUp(): void {
+    if (!this.pendingSeed) return
+    const seed = { ...this.pendingSeed, followUpExcerpt: undefined }
+    this.pendingSeed = isEmptySeed(seed) ? undefined : seed
+    this.publish()
+  }
+
+  /** Drops the context of the entry the conversation was launched from, keeping the
+   * collected passages and the follow-up. */
+  clearLaunchContext(): void {
+    if (!this.pendingSeed) return
+    const { entryPoint, collectedSelections, followUpExcerpt } = this.pendingSeed
+    const kept: AgentSeedContext = { entryPoint, echoes: [], ...(collectedSelections ? { collectedSelections } : {}), ...(followUpExcerpt ? { followUpExcerpt } : {}) }
+    this.pendingSeed = isEmptySeed(kept) ? undefined : kept
+    this.publish()
+  }
+
+  /** Collected passages are the reader's own gathering, so they survive switching or starting
+   * a conversation; the rest of a pending seed belongs to where it was launched. */
+  private carriedOverCollection(): AgentSeedContext | undefined {
+    const collected = this.pendingSeed?.collectedSelections
+    return collected?.length ? { entryPoint: 'readerSelection', echoes: [], collectedSelections: collected } : undefined
+  }
+
   cancel(): void {
     this.controller?.abort()
     this.controller = undefined
@@ -370,7 +426,7 @@ export class AgentService {
     if (this.current?.id === id) return
     if (this.running) this.cancel()
     this.clearError()
-    this.pendingSeed = undefined
+    this.pendingSeed = this.carriedOverCollection()
     try {
       await this.show(await this.deps.store.load(id))
     } catch (error) {
@@ -383,7 +439,7 @@ export class AgentService {
     await this.initialize()
     if (this.running) this.cancel()
     this.clearError()
-    this.pendingSeed = seed
+    this.pendingSeed = seed ?? this.carriedOverCollection()
     try {
       await this.show(await this.deps.store.create(seed))
       this.threads = await this.deps.store.list()
@@ -432,6 +488,13 @@ export class AgentService {
    * reader with the context attached. */
   async launch(request: AgentLaunchRequest): Promise<void> {
     await this.initialize()
+    // Passages the reader collected go with the next question, wherever it is asked.
+    const collected = this.pendingSeed?.collectedSelections ?? []
+    if (collected.length) {
+      const launched = request.seed.collectedSelections ?? []
+      const added = collected.filter((item) => !launched.some((other) => other.paperId === item.paperId && other.quote === item.quote))
+      request = { ...request, seed: { ...request.seed, collectedSelections: [...launched, ...added] } }
+    }
     if (this.running) this.cancel()
     this.clearError()
     const prompt = request.prompt.trim()
@@ -553,6 +616,22 @@ function citation(value: unknown): PaperCitation | undefined {
     pageIndex: index(item.pageIndex),
     htmlSelector: text(item.htmlSelector, 2000),
     quotePrefix: text(item.quotePrefix, 200)
+  }
+}
+
+/** A passage to collect, from a renderer, checked field by field. */
+export function sanitizeAgentSelection(value: unknown): AgentSelectionSeed | undefined {
+  const item = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const cited = citation(item.citation)
+  const quote = text(item.quote, 8000)
+  if (!isUUID(item.paperId) || !cited || !quote) return undefined
+  return {
+    id: randomUUID(),
+    paperId: item.paperId.toLowerCase(),
+    paperTitle: text(item.paperTitle, 1000) ?? '',
+    quote,
+    ...(text(item.localContext, 8000) ? { localContext: text(item.localContext, 8000) } : {}),
+    citation: cited
   }
 }
 

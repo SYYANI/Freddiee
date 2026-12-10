@@ -189,8 +189,8 @@ export function WritingPane({ presentation, onOpenCitation }: {
   if (presentation === 'inspector' && windowOpen) {
     return (
       <EmptyState prominence="pane" icon="square.and.pencil" iconLabel={t('Writing in a Separate Window')}>
-        <Button prominent onClick={() => void window.freddie.writings.openWindow()}>{t('Show Window')}</Button>
         <Button onClick={() => void window.freddie.writings.closeWindow()}>{t('Move Back Here')}</Button>
+        <Button prominent onClick={() => void window.freddie.writings.openWindow()}>{t('Show Window')}</Button>
       </EmptyState>
     )
   }

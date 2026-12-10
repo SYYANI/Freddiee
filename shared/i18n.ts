@@ -7,6 +7,8 @@ const extraZhHans: Record<string, string> = {
   'Profile name is only for display inside Freddie. Model name must match the real model identifier accepted by your provider.':
     '配置名称仅用于 Freddie 内部显示。模型名称必须与 Provider 接受的真实模型标识符一致。',
   'Hide Sidebar': '隐藏侧栏',
+  // The answer's context menu: Chromium has no native text menu here.
+  'Copy': '复制',
   'Show Sidebar': '显示侧栏',
   'Show in File Manager': '在文件管理器中显示',
   'Document Translation Model': '文档翻译模型',

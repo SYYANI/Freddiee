@@ -371,13 +371,13 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
           {isEmptyLibrary && intent.kind !== 'search' && (
             <EmptyState className="home-empty-library" title={t('Add Your First Paper')}
               description={t('Paste a link below or drop a PDF anywhere.')}>
-              <Button prominent large disabled={importing} onClick={() => void choosePDF()}>
-                <Icon name="doc.badge.plus" size={14} />
-                <span>{t('Choose PDF…')}</span>
-              </Button>
               <Button large onClick={() => void createWriting()}>
                 <Icon name="square.and.pencil" size={14} />
                 <span>{t('New Writing')}</span>
+              </Button>
+              <Button prominent large disabled={importing} onClick={() => void choosePDF()}>
+                <Icon name="doc.badge.plus" size={14} />
+                <span>{t('Choose PDF…')}</span>
               </Button>
             </EmptyState>
           )}

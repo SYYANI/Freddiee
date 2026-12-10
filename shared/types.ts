@@ -1,6 +1,6 @@
 import type { LearningEcho, LearningOpenQuestion, LearningQuery, LearningRecall } from './learning'
 import type { HomeOpenQuestion } from './home'
-import type { AgentLaunchRequest, AgentState } from './agent'
+import type { AgentLaunchRequest, AgentSelectionSeed, AgentState } from './agent'
 // Domain and IPC contracts shared by the main process, preload bridge, and renderer.
 // The shapes mirror the native Freddie SwiftData models so both apps describe a
 // library the same way.
@@ -323,6 +323,9 @@ export interface TranslationEvent {
   /** Set when a run stopped at this model's output token limit. */
   outputLimitModelId?: string
   logPath?: string
+  /** On a finished HTML run: the paragraphs left untranslated, in document order (their
+   * `data-rp-segment-id`), so the reader can step through them. */
+  skippedSegmentIds?: string[]
 }
 
 export interface ChatMessage {
@@ -588,6 +591,14 @@ export interface FreddieAPI {
     rename(threadId: string, title: string): Promise<void>
     remove(threadId: string): Promise<void>
     clearPendingSeed(): Promise<void>
+    /** Sets a passage aside for the next question (Option-click Ask Agent). */
+    collect(selection: Omit<AgentSelectionSeed, 'id'>): Promise<void>
+    removeCollected(id: string): Promise<void>
+    /** Anchors the next message to part of an earlier answer. */
+    followUp(excerpt: string): Promise<void>
+    clearFollowUp(): Promise<void>
+    /** Drops the launching entry's context, keeping collected passages and the follow-up. */
+    clearLaunchContext(): Promise<void>
     focusComposer(): Promise<void>
     openWindow(): Promise<void>
     closeWindow(): Promise<void>

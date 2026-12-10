@@ -124,7 +124,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   pointer-events: auto;
 }
@@ -145,7 +145,7 @@
   min-height: 24px;
   padding: 0 7px;
   border-radius: var(--radius-control);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   letter-spacing: -0.01em;
 }
@@ -160,7 +160,7 @@
   border: 0;
   border-radius: var(--radius-control);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   letter-spacing: -0.01em;
   pointer-events: auto;
@@ -189,7 +189,7 @@
   border-radius: var(--radius-card);
   background: var(--card-bg);
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.06);
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
   transition: top 0.18s ease-out;
 }
 
@@ -239,7 +239,7 @@
   border: 0;
   outline: none;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
   line-height: 1.45;
 }
 
@@ -350,28 +350,28 @@ html[data-backdrop="material"]:not([data-appearance="paper"]) .outline-over-html
 /* Without the blur, a translucent panel would let the page's text show through. */
 html[data-effects="reduced"] .document-outline { background: var(--glass-bg); }
 .outline-header { display: flex; align-items: center; padding: 8px 10px; gap: 3px; }
-.outline-header strong { font-size: 13px; }
-.outline-source { display: flex; align-items: center; gap: 6px; padding: 0 12px 8px; color: var(--text-secondary); font-size: 11px; }
+.outline-header strong { font-size: var(--font-size-body); }
+.outline-source { display: flex; align-items: center; gap: 6px; padding: 0 12px 8px; color: var(--text-secondary); font-size: var(--font-size-caption); }
 .outline-source select { width: 100%; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; }
 .outline-filter { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; padding: 5px 8px; border: 1px solid var(--separator); border-radius: var(--radius-control); color: var(--text-secondary); }
 .outline-filter:focus-within { border-color: var(--accent, #007aff); }
-.outline-filter input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; font-size: 12px; }
+.outline-filter input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; font-size: var(--font-size-footnote); }
 .outline-list { flex: 1; min-height: 0; overflow: auto; padding: 6px; border-top: 1px solid var(--separator); overscroll-behavior: contain; }
 .outline-row { display: flex; align-items: flex-start; border-radius: var(--radius-small); margin-bottom: 2px; padding-block: 5px; padding-right: 8px; }
 .outline-row.selected { background: rgb(0 122 255 / 18%); }
 .outline-row.current { background: rgb(0 122 255 / 9%); }
 .outline-row:hover { background: rgb(0 122 255 / 12%); }
 .outline-disclosure { flex: none; display: grid; place-items: center; width: 18px; height: 24px; border: 0; padding: 0; background: transparent; color: var(--text-secondary); }
-.outline-destination { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; font-size: 13px; }
+.outline-destination { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; font-size: var(--font-size-body); }
 .outline-destination:disabled { opacity: 1; }
 .outline-titles { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .outline-titles > span, .outline-titles > small { display: block; }
 .outline-titles small { margin-top: 3px; }
-.outline-row small, .outline-page, .outline-empty { font-size: 11px; color: var(--text-secondary); }
+.outline-row small, .outline-page, .outline-empty { font-size: var(--font-size-caption); color: var(--text-secondary); }
 .outline-page { font-variant-numeric: tabular-nums; }
 .outline-row.untranslated { color: var(--text-secondary); }
 .outline-empty { padding: 14px; line-height: 1.5; }
-.outline-error { padding: 10px; margin: 0; color: var(--red); font-size: 11px; overflow-wrap: anywhere; }
+.outline-error { padding: 10px; margin: 0; color: var(--red); font-size: var(--font-size-caption); overflow-wrap: anywhere; }
 .outline-cancel { flex: none; margin: 8px; }
 
 .reader-echo-mark {

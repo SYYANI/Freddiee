@@ -414,6 +414,7 @@ export class TranslationService {
 
       const paper = this.store.paper(paperId)
       let failed = 0
+      const skipped = new Set<string>()
       const newSegments: TranslationSegment[] = []
       const concurrency = Math.max(1, Math.min(16, settings.htmlTranslationConcurrency))
       for (let offset = 0; offset < pending.length; offset += concurrency) {
@@ -439,6 +440,7 @@ export class TranslationService {
           processed += 1
           if (!text) {
             failed += 1
+            skipped.add(candidate.segmentId)
             continue
           }
           applyTranslation($, candidate, text)
@@ -454,7 +456,8 @@ export class TranslationService {
         paperId,
         kind: 'html',
         type: 'finished',
-        message: failed > 0 ? t('%lld segments were skipped because the model returned invalid output. Translate again to retry them.', failed) : t('HTML translation completed.')
+        message: failed > 0 ? t('%lld segments were skipped because the model returned invalid output. Translate again to retry them.', failed) : t('HTML translation completed.'),
+        ...(skipped.size ? { skippedSegmentIds: candidates.map((candidate) => candidate.segmentId).filter((id) => skipped.has(id)) } : {})
       })
     } catch (error) {
       this.fail(paperId, 'html', error, signal)

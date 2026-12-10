@@ -1,0 +1,39 @@
+/*
+ * Reduce Motion (native readPaperAnimation / readPaperSlideTransition): anything that
+ * slides, springs or scales happens at once or only fades. Colour and opacity changes,
+ * spinners and progress bars stay. Imported last so these win over each file's rules.
+ */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes sheet-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes rise-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes echo-rise {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  /* Sidebar and Inspector open and close without sliding. */
+  .main-window {
+    --sidebar-transition: 0s linear;
+  }
+
+  /* Card hands (Home's Continue, the echo fan) and margin marks lift without a spring. */
+  .home-hand-card,
+  .echo-mini,
+  .reader-echo-mark,
+  .echo-seen-pile svg {
+    transition-property: box-shadow, border-color, opacity;
+  }
+
+  .pdf-drop-card,
+  .pdf-drop-overlay.visible .pdf-drop-card {
+    transform: none;
+  }
+}

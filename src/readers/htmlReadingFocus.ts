@@ -44,6 +44,7 @@ export function showHtmlEchoMarks(frame: HTMLIFrameElement, marks: ReadonlyMap<s
     .rp-echo-mark:hover, .rp-echo-mark:focus-visible { opacity: 1; transform: scale(1.18); }
     .rp-echo-mark[data-seen="true"] { opacity: .3; }
     .rp-echo-mark[data-seen="true"]:hover { opacity: .8; }
+    @media (prefers-reduced-motion: reduce) { .rp-echo-mark { transition-property: opacity; } }
     @media print { .rp-echo-layer { display: none !important; } }`
   const layer = document.createElement('div')
   layer.className = 'rp-echo-layer'

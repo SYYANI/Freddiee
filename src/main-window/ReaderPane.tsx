@@ -22,9 +22,9 @@ import { SelectionAssistant, selectionIdentity } from '../overlays/SelectionAssi
 import { quickTranslationEligible } from '../overlays/quickTranslation'
 import { HtmlSidenotes } from './HtmlSidenotes'
 import { HomePane } from './HomePane'
-import type { AgentSeedContext } from '../../shared/agent'
-import { selectionLaunch } from '../agent/seeds'
-import { translationMenuEntries } from './translationMenu'
+import type { AgentSeedContext, AgentSelectionSeed } from '../../shared/agent'
+import { selectionLaunch, selectionToCollect } from '../agent/seeds'
+import { skippedSegmentSelector, translationMenuEntries } from './translationMenu'
 import { DocumentOutlinePanel } from '../readers/DocumentOutlinePanel'
 import { useDocumentOutline } from '../readers/useDocumentOutline'
 import { useAssistantHistory } from '../readers/useAssistantHistory'
@@ -70,6 +70,8 @@ export interface ReaderPaneProps {
   onQuoteEcho: (event: LearningEvent) => void
   /** Starts a research agent run from a surface of this pane. */
   onLaunchAgent?: (prompt: string, seed: AgentSeedContext) => void
+  /** Option-click Ask Agent: set the selected passage aside for the next question. */
+  onCollectForAgent?: (selection: Omit<AgentSelectionSeed, 'id'>) => void
   onAskAgentAboutEchoes?: (echoes: LearningEcho[]) => void
   onCreateNote: (asSidenote: boolean) => void
   onSaveAssistantNote: (selection: NoteSelectionContext, markdown: string, existingNoteId?: string) => Promise<string>
@@ -280,6 +282,13 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       if (event.type === 'failed') next = { working: false, cancelling: false, message: event.message, needsSetup: event.needsSetup, outputLimitModelId: event.outputLimitModelId, logPath: event.logPath, kind: next.kind }
       return { ...current, [event.paperId]: next }
     })
+    if (event.kind === 'html' && (event.type === 'status' || event.type === 'progress') && !event.completed) {
+      setSkippedSegments((current) => current?.paperId === event.paperId ? null : current)
+    }
+    if (event.kind === 'html' && event.type === 'finished' && event.message) {
+      const { paperId, message, skippedSegmentIds: ids } = event
+      setSkippedSegments((current) => ids?.length ? { paperId, message, ids, next: 0 } : current?.paperId === paperId ? null : current)
+    }
     if (event.paperId !== paper?.id) return
     if (event.type === 'prepared') {
       setDisplayMode('bilingual')
@@ -379,6 +388,9 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   // MARK: Navigation from notes and citations
 
+  // Paragraphs the last HTML translation skipped, stepped through from the status row; tied to
+  // the message that explains them, and valid until the next run re-marks the page.
+  const [skippedSegments, setSkippedSegments] = useState<{ paperId: string; message: string; ids: string[]; next: number } | null>(null)
   const [readerNavigation, setReaderNavigation] = useState<{ id: string; pageIndex?: number; htmlSelector?: string; quote?: string; attachmentId?: string; outlineFraction?: number; outline?: boolean } | null>(null)
   useEffect(() => {
     const request = props.navigation
@@ -395,6 +407,15 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
     setReaderNavigation({ ...request })
     props.onNavigationHandled()
   }, [props.navigation?.id, restoredFor])
+
+  const showNextSkippedSegment = (): void => {
+    if (!skippedSegments?.ids.length || !html) return
+    const index = skippedSegments.next % skippedSegments.ids.length
+    setReaderMode('html')
+    setDisplayMode('bilingual')
+    setReaderNavigation({ id: crypto.randomUUID(), htmlSelector: skippedSegmentSelector(skippedSegments.ids[index]) })
+    setSkippedSegments({ ...skippedSegments, next: (index + 1) % skippedSegments.ids.length })
+  }
 
   const navigateOutline = (entry: DocumentOutlineEntry): void => {
     if (readerMode === 'html') {
@@ -1001,6 +1022,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           <div className="status-row">
             <span className={`status-message ${run?.logPath || run?.needsSetup || run?.outputLimitModelId || /error|错误|failed|失败|无法|Unable/i.test(statusMessage) ? 'error' : ''}`}>{statusMessage}</span>
             <span className="spacer" />
+            {skippedSegments && skippedSegments.paperId === paper.id && skippedSegments.message === statusMessage && (
+              <button type="button" className="link-button" title={t('Scroll to the next paragraph this translation skipped.')} onClick={showNextSkippedSegment}>
+                {t('Show Skipped (%lld/%lld)', skippedSegments.next + 1, skippedSegments.ids.length)}
+              </button>
+            )}
             {run?.needsSetup && <button type="button" className="link-button" onClick={() => void window.freddie.settings.openSettings('general')}>{t('Set Up Translation…')}</button>}
             {run?.outputLimitModelId && <button type="button" className="link-button" onClick={() => void window.freddie.settings.openSettings('models', run.outputLimitModelId)}>{t('Model Settings…')}</button>}
             {run?.logPath && <IconButton icon="doc.text" size={14} label={t('Show LaTeX Compilation Log')} onClick={() => void window.freddie.translation.revealLog(run.logPath!)} />}
@@ -1061,6 +1087,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
                 setAssistantSelection(null)
                 props.onLaunchAgent?.(prompt, seed)
               })}
+              onCollectForAgent={props.onCollectForAgent && ((selection) => {
+                const collected = selectionToCollect(selection, paper)
+                if (!collected) return
+                setAssistantSelection(null)
+                props.onCollectForAgent?.(collected)
+              })}
             />
           )}
         </div>
@@ -1068,8 +1100,8 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           <div className="translate-more">
             <span>{t('Translated pages 1–%@ of %@.', String(translated.translatedLastPage), String(originalPageCount))}</span>
             <span className="spacer" />
-            {continuable && <Button small prominent onClick={() => continuePDF()}>{t('Translate pages %@–%@', String(translated.translatedLastPage + 1), String(Math.min(translated.translatedLastPage + batch, originalPageCount)))}</Button>}
             {continuable && translated.translatedLastPage + batch < originalPageCount && <Button small onClick={() => continuePDF(originalPageCount)}>{t('Translate All')}</Button>}
+            {continuable && <Button small prominent onClick={() => continuePDF()}>{t('Translate pages %@–%@', String(translated.translatedLastPage + 1), String(Math.min(translated.translatedLastPage + batch, originalPageCount)))}</Button>}
           </div>
         )}
         <div className="bottom-overlays">

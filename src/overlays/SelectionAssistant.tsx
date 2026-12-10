@@ -14,7 +14,7 @@ export function selectionIdentity(selection: NoteSelectionContext): string {
   return JSON.stringify([selection.attachmentId, selection.pageIndex, selection.htmlSelector, quote])
 }
 
-export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation, onAskAgent }: {
+export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation, onAskAgent, onCollectForAgent }: {
   paperId: string
   selection: NoteSelectionContext
   conversationIdentity?: string
@@ -31,6 +31,8 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
   onOpenCitation?: (destination: string, title?: string, quote?: string) => void
   /** Takes the selection, with the latest question, to the research agent across the library. */
   onAskAgent?: (selection: NoteSelectionContext, question?: string) => void
+  /** Option-click on Ask Agent sets the passage aside instead of asking right away. */
+  onCollectForAgent?: (selection: NoteSelectionContext) => void
 }): JSX.Element {
   const t = useT()
   // Preserve the stored identity format for conversations saved by earlier versions.
@@ -389,7 +391,12 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
           <CircleButton icon="sparkles" title={t('Explain Selected Text')} disabled={working} onClick={() => start('explain')} />
           <CircleButton icon="bubble.left" title={t('Ask AI About Selected Text')} disabled={working} onClick={() => start('ask')} />
           <CircleButton icon="translate" title={t('Translate Selected Text')} disabled={working} onClick={() => start('translate')} />
-          {onAskAgent && <CircleButton icon="sparkles.rectangle.stack" title={t('Ask Agent')} onClick={() => onAskAgent(selection)} />}
+          {onAskAgent && <CircleButton icon="sparkles.rectangle.stack"
+            title={onCollectForAgent ? t('Ask Agent (Option-click to set the passage aside for your next question)') : t('Ask Agent')}
+            onClick={(event) => {
+              if (event.altKey && onCollectForAgent) onCollectForAgent(selection)
+              else onAskAgent(selection)
+            }} />}
           {onQuoteInWriting && (
             <>
               <span className="assistant-divider" />

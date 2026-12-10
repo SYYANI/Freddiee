@@ -20,7 +20,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 15px;
+  font-size: var(--font-size-emphasis);
   font-weight: 500;
 }
 
@@ -39,6 +39,26 @@
   gap: 2px;
   padding: 8px;
   border-right: 0.5px solid var(--separator);
+}
+
+.agent-thread-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-thread-group + .agent-thread-group {
+  margin-top: 10px;
+}
+
+.agent-thread-group-title {
+  padding: 4px 10px 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .agent-thread-row {
@@ -65,7 +85,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 
 .agent-thread-row.selected .agent-thread-title {
@@ -73,7 +93,7 @@
 }
 
 .agent-thread-date {
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 
@@ -116,7 +136,7 @@
   padding: 9px 14px;
   border-radius: var(--radius-panel);
   background: rgba(18, 19, 23, 0.055);
-  font-size: 13.5px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -140,7 +160,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 
@@ -155,7 +175,7 @@
   margin: 6px 0 0;
   padding: 0 0 0 12px;
   list-style: none;
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
 }
 
 .agent-step-list li {
@@ -165,11 +185,11 @@
 }
 
 .agent-step-list .secondary {
-  font-size: 10.5px;
+  font-size: var(--font-size-small);
 }
 
 .agent-warning {
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
   color: var(--orange);
 }
 
@@ -181,7 +201,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   color: var(--accent);
 }
@@ -197,7 +217,7 @@
 }
 
 .agent-citations-title {
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -235,7 +255,7 @@
   display: flex;
   gap: 6px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
 }
 
 .agent-citation-label {
@@ -259,7 +279,7 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
 }
 
 .agent-web-sources {
@@ -274,7 +294,7 @@
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
 }
 
 .agent-web-sources .link-button span {
@@ -309,7 +329,7 @@
 }
 
 .agent-empty-title {
-  font-size: 20px;
+  font-size: var(--font-size-title);
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.015em;
@@ -317,7 +337,7 @@
 }
 
 .presentation-window .agent-empty-title {
-  font-size: 28px;
+  font-size: var(--font-size-hero);
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
@@ -327,13 +347,13 @@ html[data-appearance="paper"] .agent-empty-title {
 }
 
 .agent-empty-subtitle {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   line-height: 1.48;
   color: var(--text-secondary);
 }
 
 .presentation-window .agent-empty-subtitle {
-  font-size: 15px;
+  font-size: var(--font-size-emphasis);
   line-height: 1.5;
 }
 
@@ -357,50 +377,146 @@ html[data-appearance="paper"] .agent-empty-title {
   gap: 7px;
   max-width: 100%;
   padding: 8px 14px;
-  border: 0.5px solid rgba(18, 19, 23, 0.12);
+  border: 0;
   border-radius: 999px;
-  background: rgba(18, 19, 23, 0.032);
+  background: var(--secondary-fill);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   line-height: 1.38;
   color: var(--text);
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  transition: background-color 0.12s ease;
 }
 
 .agent-starter:hover {
-  background: rgba(18, 19, 23, 0.075);
-  border-color: rgba(18, 19, 23, 0.18);
+  background: var(--secondary-fill-hover);
 }
 
-.agent-seed {
+/* What goes with the next message, just above the input box (native composerContext). */
+.agent-composer-context {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 0;
+  border-top: 0.5px solid var(--separator);
+}
+
+.agent-composer-context + .agent-composer {
+  border-top: 0;
+}
+
+.presentation-window .agent-composer-context {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.agent-context-line {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px;
-  border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.agent-seed-lines {
+.agent-context-line .plain-icon,
+.agent-context-chip .plain-icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+/* A quoted line with a thin rule, like a block quote. */
+.agent-context-quote {
   flex: 1;
   min-width: 0;
+  margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--text-quaternary);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
 }
 
-.agent-seed-lines p {
+.agent-context-quote p,
+p.agent-context-quote {
   margin: 0;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  font-size: 11.5px;
-  color: var(--text-secondary);
+  -webkit-line-clamp: 2;
 }
 
-.agent-seed .plain-icon {
+.agent-context-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 360px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--secondary-fill);
+  color: var(--text);
+  font-size: var(--font-size-footnote);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+button.agent-context-chip:hover {
+  background: var(--secondary-fill-hover);
+}
+
+.agent-context-chip.follow-up {
+  padding-right: 6px;
+  font-weight: 400;
+}
+
+.agent-context-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Up to eight passages; past about four it scrolls instead of pushing the answer away. */
+.agent-collected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.agent-collected-list .agent-collected-quote {
+  color: var(--text);
+}
+
+.agent-collected-list .agent-collected-paper {
+  -webkit-line-clamp: 1;
+  font-size: var(--font-size-small);
+}
+
+.agent-turn-attachments {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.agent-turn-collected {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 
@@ -409,7 +525,7 @@ html[data-appearance="paper"] .agent-empty-title {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 
@@ -426,7 +542,7 @@ html[data-appearance="paper"] .agent-empty-title {
   padding: 10px;
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--red) 8%, transparent);
-  font-size: 11.5px;
+  font-size: var(--font-size-caption);
   color: var(--red);
 }
 
@@ -454,7 +570,7 @@ html[data-appearance="paper"] .agent-empty-title {
   resize: none;
   padding: 7px 10px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   line-height: 18px;
   color: var(--text);
 }
@@ -490,7 +606,7 @@ html[data-appearance="paper"] .agent-empty-title {
 }
 
 .agent-window-toolbar .writing-switcher {
-  font-size: 15px;
+  font-size: var(--font-size-emphasis);
 }
 
 /* Entry points elsewhere. */

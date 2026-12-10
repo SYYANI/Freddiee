@@ -41,7 +41,7 @@ import { AssistantService } from './assistant'
 import { safeFileName, atomicWriteFile } from './files'
 import { ImportError, PaperImporter, readPDFMetadata } from './importer'
 import { complete, completeStreaming, LLMError, resolveAgentRoute, resolveLearningRoute, routeFor } from './llm'
-import { AgentService, sanitizeAgentLaunch } from './agent'
+import { AgentService, sanitizeAgentLaunch, sanitizeAgentSelection } from './agent'
 import { AgentStore } from './agentStore'
 import { AgentToolkit, PassageIndexStore } from './agentToolkit'
 import { SecretStore } from './secrets'
@@ -923,6 +923,14 @@ function registerIpc(): void {
   handle('agent:rename', (_event, id: string, title: string) => agent.rename(requireUUID(id), String(title ?? '').slice(0, 200)))
   handle('agent:remove', (_event, id: string) => agent.remove(requireUUID(id)))
   handle('agent:clear-seed', () => agent.clearPendingSeed())
+  handle('agent:collect', (_event, selection: unknown) => {
+    const sanitized = sanitizeAgentSelection(selection)
+    if (sanitized) agent.collect(sanitized)
+  })
+  handle('agent:remove-collected', (_event, id: string) => agent.removeCollected(requireUUID(id)))
+  handle('agent:follow-up', (_event, excerpt: string) => agent.followUp(typeof excerpt === 'string' ? excerpt.slice(0, 8000) : ''))
+  handle('agent:clear-follow-up', () => agent.clearFollowUp())
+  handle('agent:clear-launch-context', () => agent.clearLaunchContext())
   handle('agent:focus', () => agent.focusComposer())
   handle('agent:open-window', () => openAgentWindow())
   handle('agent:close-window', () => windows.agent?.close())

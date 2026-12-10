@@ -1124,5 +1124,14 @@
  "Writing answer…": "正在作答…",
  "“%@” will be permanently deleted.": "“%@”将被永久删除。",
  "2303.08774 or https://example.com/paper": "2303.08774 或 https://example.com/paper",
- "Ask across your papers, notes, and writings, with cited sources.": "跨论文、笔记与写作稿提问，回答均附原文出处。"
+ "Ask across your papers, notes, and writings, with cited sources.": "跨论文、笔记与写作稿提问，回答均附原文出处。",
+ "%lld passages": "%lld 段原文",
+ "Passages set aside for the next question. Option-click Ask Agent in the selection bar to add more.": "留给下一个问题的原文。在划词浮层里按住 Option 点按“询问 Agent”可以继续添加。",
+ "Following up on “%@”": "追问“%@”",
+ "Follow Up on This": "追问这段",
+ "Whole Library": "整个论文库",
+ "Untitled Paper": "未命名论文",
+ "Ask Agent (Option-click to set the passage aside for your next question)": "询问 Agent（按住 Option 点按则先收集这段，留给下一个问题）",
+ "Show Skipped (%lld/%lld)": "查看跳过的段落（%1$lld/%2$lld）",
+ "Scroll to the next paragraph this translation skipped.": "滚动到这次翻译跳过的下一段。"
 }

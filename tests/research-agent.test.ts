@@ -3,12 +3,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defaultThreadTitle, hasExplicitExternalIntent, neutralizeHandles, stripPaperLinks, verifyCitations, type AgentCitation, type AgentState } from '../shared/agent'
+import { agentThreadGroups, defaultThreadTitle, hasExplicitExternalIntent, maxCollectedSelections, neutralizeHandles, stripPaperLinks, threadSummary, verifyCitations, type AgentCitation, type AgentState, type AgentThreadSummary } from '../shared/agent'
 import { looksLikeAgentQuestion, submitsToAgent } from '../shared/home'
 import type { LearningEvent, PaperLearningRecord } from '../shared/learning'
 import type { Attachment, Paper } from '../shared/types'
 import { citationDestination } from '../shared/writing'
-import { AgentService, decodePlan, plannerMaxTokens, runAgentTurn, sanitizeAgentLaunch, type AgentModel } from '../electron/main/agent'
+import { AgentService, decodePlan, plannerMaxTokens, runAgentTurn, sanitizeAgentLaunch, sanitizeAgentSelection, type AgentModel } from '../electron/main/agent'
 import { AgentStore } from '../electron/main/agentStore'
 import { AgentCitationRegistry, AgentToolkit, memoryMatchScore, PassageIndexStore, type AgentToolExecutor, type AgentToolkitDependencies } from '../electron/main/agentToolkit'
 import { LearningEchoIndex } from '../electron/main/learningEchoes'
@@ -315,6 +315,56 @@ describe('conversations', () => {
     expect((await agent.state()).currentThread?.turns).toEqual([])
   })
 
+  it('collects passages once each, keeps them across conversations and sends them with the next question', async () => {
+    const { agent, settled } = await service(stubModel([], 'Answer.'))
+    const passage = (quote: string) => ({ id: crypto.randomUUID(), paperId: ids.paperA, paperTitle: 'Attention', quote, citation: { paperId: ids.paperA, pageIndex: 1 } })
+    agent.collect(passage('First passage.'))
+    agent.collect(passage('  First passage.  '))
+    agent.collect(passage('Second passage.'))
+    agent.collect(passage('   '))
+    expect((await agent.state()).pendingSeed?.collectedSelections?.map((item) => item.quote)).toEqual(['First passage.', 'Second passage.'])
+
+    // Starting or switching conversations keeps what the reader gathered.
+    await agent.newThread()
+    const first = (await agent.state()).currentThread!.id
+    await agent.newThread()
+    await agent.select(first)
+    expect((await agent.state()).pendingSeed?.collectedSelections).toHaveLength(2)
+
+    // A launch from another surface takes the collection along.
+    await agent.launch({ prompt: '', seed: { entryPoint: 'readerEchoes', paperId: ids.paperB, paperTitle: 'Saddle Points', echoes: [] } })
+    expect((await agent.state()).pendingSeed).toMatchObject({ entryPoint: 'readerEchoes', paperId: ids.paperB })
+    expect((await agent.state()).pendingSeed?.collectedSelections).toHaveLength(2)
+
+    // Removing the launch context keeps the collection and the follow-up.
+    agent.followUp('  the last point  ')
+    expect((await agent.state()).pendingSeed?.followUpExcerpt).toBe('the last point')
+    agent.clearLaunchContext()
+    const kept = (await agent.state()).pendingSeed
+    expect(kept?.paperId).toBeUndefined()
+    expect(kept?.collectedSelections).toHaveLength(2)
+    expect(kept?.followUpExcerpt).toBe('the last point')
+
+    await agent.send('How do they compare?')
+    const done = await settled()
+    expect(done.pendingSeed).toBeUndefined()
+    expect(done.currentThread?.turns[0].seed?.collectedSelections).toHaveLength(2)
+    expect(done.currentThread?.turns[0].seed?.followUpExcerpt).toBe('the last point')
+
+    for (let index = 0; index < maxCollectedSelections + 3; index += 1) agent.collect(passage(`Passage ${index}`))
+    expect((await agent.state()).pendingSeed?.collectedSelections).toHaveLength(maxCollectedSelections)
+    for (const item of (await agent.state()).pendingSeed!.collectedSelections!) agent.removeCollected(item.id)
+    expect((await agent.state()).pendingSeed).toBeUndefined()
+  })
+
+  it('rebuilds an older index so conversations carry the paper they started from', async () => {
+    const { root, store } = await service(stubModel([], 'x'))
+    const thread = await store.create({ entryPoint: 'readerSelection', paperId: ids.paperA, paperTitle: 'Attention', echoes: [] }, 'About attention')
+    const legacy = { ...threadSummary(thread), paperId: undefined, paperTitle: undefined }
+    await writeFile(join(root, 'Agent', 'index.json'), JSON.stringify({ version: 1, threads: [legacy] }))
+    expect((await store.list()).map((summary) => [summary.paperId, summary.paperTitle])).toEqual([[ids.paperA, 'Attention']])
+  })
+
   it('renames, deletes, and never overwrites a conversation from a newer version', async () => {
     const { root, store, agent } = await service(stubModel([], 'x'))
     await agent.newThread()
@@ -339,6 +389,59 @@ it('checks launch requests from a renderer field by field', () => {
   expect(request).toMatchObject({ prompt: '', startsNewThread: false, seed: { entryPoint: 'agentPane', paperId: undefined, openQuestion: undefined } })
   expect(request.seed.selectionQuote).toHaveLength(8000)
   expect(request.seed.echoes).toEqual([{ eventId: '', paperId: ids.paperA, paperTitle: '', citation: { paperId: ids.paperA, attachmentId: undefined, pageIndex: undefined, htmlSelector: undefined, quotePrefix: undefined }, quote: undefined, userText: undefined, conceptName: undefined }])
+})
+
+it('checks collected passages from a renderer field by field', () => {
+  expect(sanitizeAgentSelection({ paperId: 'nope', quote: 'x', citation: { paperId: ids.paperA } })).toBeUndefined()
+  expect(sanitizeAgentSelection({ paperId: ids.paperA, quote: '  ', citation: { paperId: ids.paperA } })).toBeUndefined()
+  const selection = sanitizeAgentSelection({ id: 'chosen-by-page', paperId: ids.paperA.toUpperCase(), paperTitle: 7, quote: 'q'.repeat(9000), citation: { paperId: ids.paperA, pageIndex: 2 } })
+  expect(selection).toMatchObject({ paperId: ids.paperA, paperTitle: '', citation: { paperId: ids.paperA, pageIndex: 2 } })
+  expect(selection?.id).not.toBe('chosen-by-page')
+  expect(selection?.quote).toHaveLength(8000)
+})
+
+it('groups conversations by the paper or writing they started from, newest group first', () => {
+  const summary = (seconds: number, extra: Partial<AgentThreadSummary> = {}): AgentThreadSummary => ({
+    id: `t${seconds}`, title: `T${seconds}`, isTitleEditedByUser: false, preview: '', turnCount: 1, entryPoint: 'agentPane',
+    createdAt: new Date(seconds * 1000).toISOString(), updatedAt: new Date(seconds * 1000).toISOString(), ...extra
+  })
+  const groups = agentThreadGroups([
+    summary(50, { paperId: ids.paperA, paperTitle: 'Renamed Later' }),
+    summary(40),
+    summary(30, { writingId: ids.html, writingTitle: 'Draft' }),
+    summary(20, { paperId: ids.paperA, paperTitle: 'Original Title' }),
+    summary(10)
+  ])
+  expect(groups.map((group) => group.key)).toEqual([`paper:${ids.paperA}`, 'library', `writing:${ids.html}`])
+  expect(groups[0]).toMatchObject({ kind: 'paper', title: 'Renamed Later' })
+  expect(groups[0].threads.map((item) => item.title)).toEqual(['T50', 'T20'])
+  expect(groups[1].title).toBeUndefined()
+  expect(groups[1].threads.map((item) => item.title)).toEqual(['T40', 'T10'])
+  expect(groups[2].title).toBe('Draft')
+})
+
+it('hands collected passages to the model as citable passages and a follow-up as context only', () => {
+  const toolkit = new AgentToolkit({
+    papers: [], attachments: [], notes: [], attachmentPath: () => '', memory: async () => ({ events: [], records: [] }), memoryEchoes: async () => [],
+    outline: async () => undefined, writings: { loadAll: async () => [], loadMarkdown: async () => '' },
+    passages: new PassageIndexStore(join(tmpdir(), 'unused'), async () => []), translator: t
+  })
+  const registry = new AgentCitationRegistry()
+  const observation = toolkit.bootstrap({
+    entryPoint: 'readerSelection', echoes: [],
+    collectedSelections: [
+      { id: '1', paperId: ids.paperA, paperTitle: 'Paper A', quote: 'Heavy hitters dominate attention mass.', localContext: 'Section 3 explains why.', citation: { paperId: ids.paperA, pageIndex: 2 } },
+      { id: '2', paperId: ids.paperB, paperTitle: 'Paper B', quote: 'Quantized caches lose recall on long inputs.', citation: { paperId: ids.paperB, pageIndex: 0 } }
+    ],
+    followUpExcerpt: 'the second trade-off you listed'
+  }, registry)
+  expect(registry.items.map((item) => [item.handle, item.citation.paperId])).toEqual([['s1', ids.paperA], ['s2', ids.paperB]])
+  expect(observation).toContain('Passages the reader collected for this question (2):')
+  expect(observation).toContain('Reader selection [s1] (Paper A): "Heavy hitters dominate attention mass."')
+  expect(observation).toContain('Nearby context: Section 3 explains why.')
+  expect(observation).toContain('Reader selection [s2] (Paper B)')
+  // Same lines as native Freddie, so both apps give the model the same context.
+  expect(observation).toContain('The reader is following up on this part of your previous answer — context only, not citable: "the second trade-off you listed"')
 })
 
 // MARK: Tools over a real library

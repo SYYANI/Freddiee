@@ -10,6 +10,9 @@ import { atomicWriteFile } from './files'
 // conversations that cite it, and nothing here is synced.
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** 2: summaries carry the paper or writing a conversation started from. An index of
+ * another version is rebuilt from the thread files. */
+const agentIndexVersion = 2
 
 export class AgentThreadNotFoundError extends Error {}
 export class AgentThreadVersionError extends Error {}
@@ -59,7 +62,7 @@ export class AgentStore {
       try {
         const index = JSON.parse(await readFile(this.indexPath, 'utf8')) as { version?: number; threads?: AgentThreadSummary[] }
         const ids = new Set(files.map((file) => file.slice(0, -5)))
-        if (index.version === 1 && Array.isArray(index.threads) && index.threads.length === files.length && index.threads.every((summary) => ids.has(summary.id.toLowerCase()))) {
+        if (index.version === agentIndexVersion && Array.isArray(index.threads) && index.threads.length === files.length && index.threads.every((summary) => ids.has(summary.id.toLowerCase()))) {
           return sorted(index.threads)
         }
       } catch {
@@ -123,7 +126,7 @@ export class AgentStore {
   private async currentIndex(): Promise<AgentThreadSummary[]> {
     try {
       const index = JSON.parse(await readFile(this.indexPath, 'utf8')) as { version?: number; threads?: AgentThreadSummary[] }
-      if (index.version === 1 && Array.isArray(index.threads)) return index.threads
+      if (index.version === agentIndexVersion && Array.isArray(index.threads)) return index.threads
     } catch {
       // Rebuilt below.
     }
@@ -144,7 +147,7 @@ export class AgentStore {
   }
 
   private writeIndex(summaries: AgentThreadSummary[]): Promise<void> {
-    return atomicWriteFile(this.indexPath, `${JSON.stringify({ version: 1, threads: sorted(summaries) }, null, 2)}\n`)
+    return atomicWriteFile(this.indexPath, `${JSON.stringify({ version: agentIndexVersion, threads: sorted(summaries) }, null, 2)}\n`)
   }
 }
 

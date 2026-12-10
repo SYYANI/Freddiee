@@ -34,3 +34,9 @@ export function translationMenuEntries(state: TranslationMenuState): Translation
   }
   return entries
 }
+
+/** The reader-navigation selector for a source paragraph the HTML translation marked, used to
+ * step through skipped paragraphs from the status row (native `SkippedTranslationSegments`). */
+export function skippedSegmentSelector(segmentId: string): string {
+  return `[data-rp-segment-id="${segmentId}"]`
+}

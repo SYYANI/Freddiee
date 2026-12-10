@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AgentEchoSeed, AgentSeedContext, AgentState } from '../../shared/agent'
+import type { AgentEchoSeed, AgentSeedContext, AgentSelectionSeed, AgentState } from '../../shared/agent'
 import type { Translator } from '../../shared/i18n'
 import type { LearningEcho } from '../../shared/learning'
 import type { NoteSelectionContext, Paper } from '../../shared/types'
@@ -70,6 +70,19 @@ export function selectionLaunch(selection: NoteSelectionContext, paper: Paper, q
       selectionCitation: citationFromSelection(paper.id, selection),
       echoes: []
     }
+  }
+}
+
+/** A selection set aside for the agent's next question (Option-click Ask Agent). */
+export function selectionToCollect(selection: NoteSelectionContext, paper: Paper): Omit<AgentSelectionSeed, 'id'> | undefined {
+  const quote = selection.quote.trim()
+  if (!quote) return undefined
+  return {
+    paperId: paper.id,
+    paperTitle: paper.title,
+    quote,
+    ...(selection.context ? { localContext: selection.context } : {}),
+    citation: citationFromSelection(paper.id, selection)
   }
 }
 

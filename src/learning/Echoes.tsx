@@ -250,8 +250,8 @@ export function EchoFan({ echoes, anchor, paperId, onClose, ...actions }: EchoAc
   return createPortal(<div ref={layer} className="echo-fan assistant-material" role="dialog" aria-label={t('Echoes')} style={{ width, left, top }}>
     <EchoCard key={selected.event.subject} echo={selected} paperTitle={title(selected.event)} className="echo-top-card" />
     <div className="echo-fan-actions">
-      <Button small prominent onClick={() => { onClose(); actions.onOpenCitation(echoCitation(selected.event), undefined, selected.event.quote) }}>{t('Open in Paper')}</Button>
       {selected.event.quote && actions.onQuote && <Button small onClick={quote}>{t('Quote in Writing')}</Button>}
+      <Button small prominent onClick={() => { onClose(); actions.onOpenCitation(echoCitation(selected.event), undefined, selected.event.quote) }}>{t('Open in Paper')}</Button>
       <span className="spacer" />
       <MoreButton onClick={(element) => void menu(element)} />
     </div>

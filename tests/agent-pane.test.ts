@@ -28,7 +28,9 @@ let root: Root
 let container: HTMLDivElement
 let emitState: (state: AgentState) => void
 let emitPartial: (markdown: string) => void
-const agent = { state: vi.fn(), onState: vi.fn(), onPartial: vi.fn(), send: vi.fn(), cancel: vi.fn(), openWindow: vi.fn(), closeWindow: vi.fn(), newThread: vi.fn(), select: vi.fn(), launch: vi.fn(), clearPendingSeed: vi.fn() }
+const agent = { state: vi.fn(), onState: vi.fn(), onPartial: vi.fn(), send: vi.fn(), cancel: vi.fn(), openWindow: vi.fn(), closeWindow: vi.fn(), newThread: vi.fn(), select: vi.fn(), launch: vi.fn(), clearPendingSeed: vi.fn(), removeCollected: vi.fn(), followUp: vi.fn(), clearFollowUp: vi.fn(), clearLaunchContext: vi.fn() }
+const popupMenu = vi.fn()
+const copyText = vi.fn()
 const setResolved = vi.fn(async () => {})
 
 beforeEach(() => {
@@ -36,7 +38,7 @@ beforeEach(() => {
   agent.state.mockResolvedValue(baseState)
   agent.onState.mockImplementation((listener: (state: AgentState) => void) => { emitState = listener; return () => {} })
   agent.onPartial.mockImplementation((listener: (markdown: string) => void) => { emitPartial = listener; return () => {} })
-  Object.defineProperty(window, 'freddie', { configurable: true, value: { agent, learning: { setResolved }, shell: { openExternal: vi.fn() }, settings: { openSettings: vi.fn() } } })
+  Object.defineProperty(window, 'freddie', { configurable: true, value: { agent, learning: { setResolved }, shell: { openExternal: vi.fn(), popupMenu, copyText }, settings: { openSettings: vi.fn() } } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -104,10 +106,85 @@ it('gives way in the Inspector while the agent has its own window, and offers Se
   agent.state.mockResolvedValue({ ...baseState, windowOpen: true })
   await render()
   const buttons = [...container.querySelectorAll('button')].map((button) => button.textContent)
-  expect(buttons).toEqual(['Show Window', 'Move Back Here'])
+  expect(buttons).toEqual(['Move Back Here', 'Show Window'])
   await act(async () => emitState({ ...baseState, currentThread: null, threads: [], error: 'Choose a research agent model in Settings first.', errorSuggestsSetup: true }))
   expect(container.querySelector('.agent-error')?.textContent).toContain('Settings…')
   expect([...container.querySelectorAll('.agent-starter')].map((button) => button.textContent)).toEqual(['Do newer papers answer my open questions?', 'Compare the trade-offs in papers I read recently.'])
   await act(async () => container.querySelector<HTMLButtonElement>('.agent-starter')!.click())
   expect(agent.launch).toHaveBeenCalledWith({ prompt: 'Do newer papers answer my open questions?', seed: { entryPoint: 'agentPane', echoes: [] }, startsNewThread: true })
+})
+
+it('shows what goes with the next question above the input: launch context, collected passages and a follow-up', async () => {
+  const otherPaper = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  agent.state.mockResolvedValue({
+    ...baseState,
+    pendingSeed: {
+      entryPoint: 'readerSelection', selectionQuote: 'The selected passage.', echoes: [],
+      collectedSelections: [
+        { id: 'c1', paperId, paperTitle: 'Attention', quote: 'Heavy hitters dominate.', citation: { paperId } },
+        { id: 'c2', paperId: otherPaper, paperTitle: 'KIVI', quote: 'Keys are quantized per channel.', citation: { paperId: otherPaper } }
+      ],
+      followUpExcerpt: 'Quantization keeps every token.'
+    }
+  })
+  await render()
+  const context = container.querySelector('.agent-composer-context')!
+  // Just above the input box, not inside the conversation.
+  expect(context.nextElementSibling?.classList.contains('agent-composer')).toBe(true)
+  expect(context.querySelector('.agent-context-line')?.textContent).toBe('The selected passage.')
+  const chip = context.querySelector<HTMLButtonElement>('button.agent-context-chip')!
+  expect(chip.textContent).toBe('2 passages')
+  expect(context.querySelector('.follow-up')?.textContent).toBe('“Quantization keeps every token.”')
+  expect(context.querySelector('.agent-collected-list')).toBeNull()
+
+  await act(async () => chip.click())
+  const rows = [...context.querySelectorAll('.agent-collected-list .agent-context-line')]
+  expect(rows.map((row) => row.querySelector('.agent-collected-paper')?.textContent)).toEqual(['Attention', 'KIVI'])
+  await act(async () => rows[1].querySelector<HTMLButtonElement>('.plain-icon')!.click())
+  expect(agent.removeCollected).toHaveBeenCalledWith('c2')
+  await act(async () => context.querySelector<HTMLButtonElement>('.follow-up .plain-icon')!.click())
+  expect(agent.clearFollowUp).toHaveBeenCalled()
+  await act(async () => context.querySelector<HTMLButtonElement>('.agent-context-line > .plain-icon')!.click())
+  expect(agent.clearLaunchContext).toHaveBeenCalled()
+})
+
+it('follows up on the part of an answer the reader selected, and shows it above that question', async () => {
+  popupMenu.mockResolvedValue('follow-up')
+  await render()
+  const answer = container.querySelector('.agent-answer')!
+  const range = document.createRange()
+  range.selectNodeContents(answer)
+  window.getSelection()!.removeAllRanges()
+  window.getSelection()!.addRange(range)
+  await act(async () => { answer.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 })) })
+  expect(popupMenu).toHaveBeenCalledWith([{ id: 'copy', label: 'Copy' }, { type: 'separator' }, { id: 'follow-up', label: 'Follow Up on This' }], { x: 10, y: 20 })
+  expect(agent.followUp).toHaveBeenCalledWith('Quadratically Vaswani et al., 2017.')
+
+  // Without a selection the menu stays out of the way.
+  window.getSelection()!.removeAllRanges()
+  popupMenu.mockClear()
+  await act(async () => { answer.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) })
+  expect(popupMenu).not.toHaveBeenCalled()
+
+  const followed = { ...thread.turns[0], id: 't2', seed: { entryPoint: 'agentPane' as const, echoes: [], followUpExcerpt: 'Quadratically', collectedSelections: [{ id: 'c1', paperId, paperTitle: 'Attention', quote: 'q', citation: { paperId } }] } }
+  await act(async () => emitState({ ...baseState, currentThread: { ...thread, turns: [followed] } }))
+  const attachments = container.querySelector('.agent-turn-attachments')!
+  expect(attachments.nextElementSibling?.classList.contains('agent-prompt')).toBe(true)
+  expect(attachments.textContent).toBe('Quadratically1 passages')
+})
+
+it('groups conversations in a wide window by the paper or writing they started from', async () => {
+  const summary = (id: string, title: string, updatedAt: string, extra = {}) => ({ id, title, isTitleEditedByUser: false, preview: '', turnCount: 1, entryPoint: 'agentPane' as const, createdAt: updatedAt, updatedAt, ...extra })
+  agent.state.mockResolvedValue({ ...baseState, threads: [
+    summary(thread.id, 'Attention', '2026-12-03T00:00:00Z', { paperId, paperTitle: 'Attention Is All You Need' }),
+    summary('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Open questions', '2026-12-02T00:00:00Z')
+  ] })
+  await act(async () => root.render(createElement(AgentPane, { presentation: 'window', wide: true, onOpenCitation: vi.fn() })))
+  const groups = [...container.querySelectorAll('.agent-thread-group')]
+  expect(groups.map((group) => group.querySelector('.agent-thread-group-title')?.textContent)).toEqual(['Attention Is All You Need', 'Whole Library'])
+  expect(groups.map((group) => [...group.querySelectorAll('.agent-thread-title')].map((row) => row.textContent))).toEqual([['Attention'], ['Open questions']])
+
+  // One group needs no heading.
+  await act(async () => emitState(baseState))
+  expect(container.querySelector('.agent-thread-group-title')).toBeNull()
 })

@@ -26,6 +26,22 @@ export interface AgentOpenQuestionRef {
   quote?: string
 }
 
+/** A passage the reader set aside for the agent (Option-click Ask Agent in the selection bar).
+ * Several can be collected, from different papers, before asking one question. */
+export interface AgentSelectionSeed {
+  id: string
+  paperId: string
+  paperTitle: string
+  quote: string
+  localContext?: string
+  citation: PaperCitation
+}
+
+/** Collected passages beyond this many are left out; collecting stops at the same number. */
+export const maxCollectedSelections = 8
+/** The longest part of an earlier answer a follow-up carries. */
+export const followUpExcerptLimit = 600
+
 /** What the surface that started a run hands over. */
 export interface AgentSeedContext {
   entryPoint: AgentEntryPoint
@@ -43,6 +59,16 @@ export interface AgentSeedContext {
   writingId?: string
   writingTitle?: string
   writingParagraph?: string
+  /** Passages collected from the reader before asking; each becomes a citable passage. */
+  collectedSelections?: AgentSelectionSeed[]
+  /** The part of an earlier answer the reader follows up on; context only, never a citable handle. */
+  followUpExcerpt?: string
+}
+
+/** A seed with nothing left to hand over. */
+export function isEmptySeed(seed: AgentSeedContext): boolean {
+  return !seed.paperId && !seed.selectionQuote && !seed.readingFocusText && !seed.echoes.length && !seed.openQuestion &&
+    !seed.writingId && !seed.collectedSelections?.length && !seed.followUpExcerpt
 }
 
 export type AgentToolKind = 'recall_reader_memory' | 'find_papers' | 'read_paper_outline' | 'search_and_read_passages' | 'read_writing_context'
@@ -101,6 +127,11 @@ export interface AgentThreadSummary {
   entryPoint: AgentEntryPoint
   createdAt: string
   updatedAt: string
+  /** The paper or writing the conversation started from, for grouping the list. */
+  paperId?: string
+  paperTitle?: string
+  writingId?: string
+  writingTitle?: string
 }
 
 export const agentThreadVersion = 1
@@ -158,8 +189,47 @@ export function threadSummary(thread: AgentThread): AgentThreadSummary {
     turnCount: thread.turns.length,
     entryPoint: thread.seedContext?.entryPoint ?? 'agentPane',
     createdAt: thread.createdAt,
-    updatedAt: thread.updatedAt
+    updatedAt: thread.updatedAt,
+    ...(thread.seedContext?.paperId ? { paperId: thread.seedContext.paperId } : {}),
+    ...(thread.seedContext?.paperTitle ? { paperTitle: thread.seedContext.paperTitle } : {}),
+    ...(thread.seedContext?.writingId ? { writingId: thread.seedContext.writingId } : {}),
+    ...(thread.seedContext?.writingTitle ? { writingTitle: thread.seedContext.writingTitle } : {})
   }
+}
+
+export type AgentThreadGroupKind = 'library' | 'paper' | 'writing'
+
+export interface AgentThreadGroup {
+  /** `library`, `paper:<id>` or `writing:<id>`. */
+  key: string
+  kind: AgentThreadGroupKind
+  /** The stored title of the paper or writing; absent for the library group. */
+  title?: string
+  threads: AgentThreadSummary[]
+}
+
+/** Conversations grouped by what they started from, like projects (native
+ * `ResearchAgentThreadGroup`): one group per paper, one per writing, one for the whole
+ * library, ordered by their newest conversation; conversations keep the list's order. */
+export function agentThreadGroups(summaries: AgentThreadSummary[]): AgentThreadGroup[] {
+  const groups = new Map<string, AgentThreadGroup>()
+  for (const summary of summaries) {
+    const [kind, key, title]: [AgentThreadGroupKind, string, string | undefined] = summary.paperId
+      ? ['paper', `paper:${summary.paperId.toLowerCase()}`, summary.paperTitle]
+      : summary.writingId
+        ? ['writing', `writing:${summary.writingId.toLowerCase()}`, summary.writingTitle]
+        : ['library', 'library', undefined]
+    let group = groups.get(key)
+    if (!group) {
+      group = { key, kind, threads: [] }
+      groups.set(key, group)
+    }
+    group.threads.push(summary)
+    // The first non-empty title wins: the list is newest first.
+    if (!group.title && title?.trim()) group.title = title
+  }
+  const newest = (group: AgentThreadGroup): number => Math.max(...group.threads.map((thread) => Date.parse(thread.updatedAt) || 0))
+  return [...groups.values()].sort((left, right) => newest(right) - newest(left))
 }
 
 /** The first 48 characters of the prompt on one line. */

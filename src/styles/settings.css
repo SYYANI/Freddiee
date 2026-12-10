@@ -30,7 +30,7 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .settings-window {
 
 .settings-title {
   height: 22px;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   line-height: 22px;
 }
@@ -53,7 +53,7 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .settings-window {
   border-radius: var(--radius-card);
   background: transparent;
   color: rgba(0, 0, 0, 0.6);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
 }
 
 .settings-tab:hover {
@@ -129,7 +129,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 
 .form-section-title {
   margin: 0 0 8px 10px;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -189,7 +189,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 }
 
 .form-note {
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   line-height: 1.4;
   color: var(--text-secondary);
   user-select: text;
@@ -231,7 +231,7 @@ html[data-appearance="paper"] .settings-tab.selected {
   border: 0;
   border-radius: var(--radius-small);
   background: transparent;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   text-align: left;
 }
 
@@ -269,7 +269,7 @@ html[data-appearance="paper"] .settings-tab.selected {
   padding: 0;
   border: 0;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
 }
 
@@ -302,7 +302,7 @@ html[data-appearance="paper"] .settings-tab.selected {
   min-height: 280px;
   resize: vertical;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   line-height: 1.5;
 }
 
@@ -312,7 +312,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 
 .template-editor.mono {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--font-size-footnote);
 }
 
 .button-row {
@@ -335,7 +335,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 
 .sync-progress .secondary {
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
 }
 
 .sync-attachment {
@@ -407,7 +407,7 @@ html[data-appearance="paper"] .settings-tab.selected {
   padding: 3px 8px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.05);
-  font-size: 10px;
+  font-size: var(--font-size-small);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -445,7 +445,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 }
 
 .entity-name {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;
@@ -453,7 +453,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 }
 
 .key-icon {
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   color: var(--text-secondary);
 }
 
@@ -519,22 +519,22 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .about-window {
 
 .about-name {
   margin-top: 8px;
-  font-size: 16px;
+  font-size: var(--font-size-emphasis);
   font-weight: 500;
 }
 
 .about-version {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-caption);
 }
 
 .about-copyright {
   margin: 8px 0;
-  font-size: 11px;
+  font-size: var(--font-size-caption);
 }
 
 .about-identity .link-button {
-  font-size: 11px;
+  font-size: var(--font-size-caption);
 }
 
 .about-credits {
@@ -546,7 +546,7 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .about-window {
 }
 
 .about-credits h3 {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
 }
 

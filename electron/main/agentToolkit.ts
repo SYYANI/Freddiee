@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AgentCitation, AgentCitationKind, AgentSeedContext, AgentStep, AgentToolKind } from '../../shared/agent'
+import { maxCollectedSelections, type AgentCitation, type AgentCitationKind, type AgentSeedContext, type AgentStep, type AgentToolKind } from '../../shared/agent'
 import type { Translator } from '../../shared/i18n'
 import type { LearningEcho, LearningEvent, PaperLearningRecord } from '../../shared/learning'
 import type { DocumentOutlineCache } from '../../shared/outline'
@@ -223,6 +223,20 @@ export class AgentToolkit implements AgentToolExecutor {
       lines.push(`Reader selection [${handle}] (${title}): "${clip(quote, 500)}"`)
       if (seed.selectionLocalContext) lines.push(`Nearby context: ${clip(seed.selectionLocalContext, 700)}`)
     }
+    const collected = (seed.collectedSelections ?? []).filter((selection) => selection.quote.trim())
+    if (collected.length) {
+      lines.push(`Passages the reader collected for this question (${collected.length}):`)
+      for (const selection of collected.slice(0, maxCollectedSelections)) {
+        const quote = selection.quote.trim()
+        const paper = this.paper(selection.paperId)
+        const title = paper?.title ?? selection.paperTitle
+        const handle = registry.register('passage', agentCitationLabel(paper, title, selection.citation.pageIndex), title, selection.citation, quote)
+        lines.push(`Reader selection [${handle}] (${title}): "${clip(quote, 500)}"`)
+        if (selection.localContext) lines.push(`Nearby context: ${clip(selection.localContext, 400)}`)
+      }
+    }
+    const excerpt = seed.followUpExcerpt?.trim()
+    if (excerpt) lines.push(`The reader is following up on this part of your previous answer — context only, not citable: "${clip(excerpt, 600)}"`)
     const focus = seed.readingFocusText?.trim()
     if (focus) {
       const page = seed.readingFocusPageIndex !== undefined ? ` (p. ${seed.readingFocusPageIndex + 1})` : ''

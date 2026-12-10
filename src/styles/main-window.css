@@ -120,7 +120,7 @@ html[data-platform="linux"] .main-window {
 }
 
 .pdf-drop-title {
-  font-size: 18px;
+  font-size: var(--font-size-large);
   line-height: 1.25;
   font-weight: 500;
   letter-spacing: -0.015em;
@@ -225,7 +225,7 @@ html[data-appearance="paper"] .sidebar {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   text-align: left;
   transition: background-color 0.12s;
@@ -259,7 +259,7 @@ html[data-appearance="paper"] .sidebar {
   height: 32px;
   padding: 0 8px 0 10px;
   border-radius: var(--radius-control);
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -297,7 +297,7 @@ html[data-appearance="paper"] .sidebar {
 
 .section-empty {
   padding: 4px 6px 6px;
-  font-size: 10px;
+  font-size: var(--font-size-small);
   color: var(--text-secondary);
 }
 
@@ -329,7 +329,7 @@ html[data-appearance="paper"] .sidebar {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: var(--font-size-body);
   line-height: 18px;
   font-weight: 500;
   overflow-wrap: anywhere;
@@ -344,7 +344,7 @@ html[data-appearance="paper"] .paper-title {
   align-items: center;
   gap: 4px;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: var(--font-size-small);
   line-height: 13px;
   color: var(--text-secondary);
   min-width: 0;
@@ -363,7 +363,7 @@ html[data-appearance="paper"] .paper-title {
 
 .paper-identifier {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: var(--font-size-small);
   line-height: 13px;
   color: var(--text-secondary);
 }
@@ -395,7 +395,7 @@ html[data-appearance="paper"] .paper-title {
 }
 
 .filter-count {
-  font-size: 10px;
+  font-size: var(--font-size-small);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -446,7 +446,7 @@ html[data-platform="linux"] .reader-toolbar {
 }
 
 .window-title {
-  font-size: 15px;
+  font-size: var(--font-size-emphasis);
   font-weight: 500;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -521,13 +521,13 @@ html[data-platform="linux"] .reader-toolbar {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
 }
 
 html[data-appearance="paper"] .pane-title {
   font-family: var(--font-serif);
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
 }
 
 .reader-content {
@@ -549,7 +549,7 @@ html[data-appearance="paper"] .pane-title {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 10px;
+  font-size: var(--font-size-small);
   color: var(--text-secondary);
 }
 
@@ -558,7 +558,7 @@ html[data-appearance="paper"] .pane-title {
 }
 
 .status-row .link-button {
-  font-size: 10px;
+  font-size: var(--font-size-small);
 }
 
 .find-bar,
@@ -587,11 +587,11 @@ html[data-appearance="paper"] .pane-title {
   border: 0;
   outline: none;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 
 .find-status {
-  font-size: 10px;
+  font-size: var(--font-size-small);
   color: var(--text-secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -639,7 +639,7 @@ html[data-appearance="paper"] .pane-title {
   border: 0;
   border-radius: var(--radius-small);
   background: var(--fill-strong);
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
   font-weight: 600;
 }
 
@@ -660,7 +660,7 @@ html[data-appearance="paper"] .pane-title {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: var(--font-size-small);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -670,20 +670,20 @@ html[data-appearance="paper"] .pane-title {
   border-radius: 4px;
   background: var(--fill-strong);
   font-family: var(--font);
-  font-size: 10px;
+  font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--text);
 }
 
 .region-count {
-  font-size: 10px;
+  font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
 }
 
 .translate-more {
   border-bottom: 0;
   border-top: 0.5px solid var(--separator);
-  font-size: 10px;
+  font-size: var(--font-size-small);
   color: var(--text-secondary);
 }
 
@@ -710,7 +710,7 @@ html[data-appearance="paper"] .pane-title {
   gap: 10px;
   padding: 8px 10px 8px 14px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
   font-weight: 500;
   animation: rise-in 0.2s ease-out;
 }
@@ -729,7 +729,7 @@ html[data-appearance="paper"] .pane-title {
 .add-paper h1,
 .arxiv-import h1,
 .native-library-import h1 {
-  font-size: 22px;
+  font-size: var(--font-size-title);
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.015em;
@@ -742,7 +742,7 @@ html[data-appearance="paper"] .pane-title {
 }
 
 .add-paper-subtitle {
-  font-size: 13.5px;
+  font-size: var(--font-size-body);
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -774,7 +774,7 @@ html[data-appearance="paper"] .add-paper-omnibar {
   outline: none;
   padding: 4px 0;
   background: transparent;
-  font-size: 13.5px;
+  font-size: var(--font-size-body);
   line-height: 1.4;
 }
 
@@ -791,7 +791,7 @@ html[data-appearance="paper"] .add-paper-omnibar {
   align-self: flex-start;
   gap: 7px;
   padding: 2px 4px;
-  font-size: 12.5px;
+  font-size: var(--font-size-footnote);
   color: var(--text-secondary);
 }
 
@@ -820,17 +820,17 @@ html[data-appearance="paper"] .add-paper-omnibar {
 }
 
 .import-progress-title {
-  font-size: 12.5px;
+  font-size: var(--font-size-footnote);
   font-weight: 500;
 }
 
 .import-progress-detail {
-  font-size: 12px;
+  font-size: var(--font-size-footnote);
   line-height: 1.45;
 }
 
 .import-error {
-  font-size: 12.5px;
+  font-size: var(--font-size-footnote);
   line-height: 1.45;
   color: var(--red);
   white-space: pre-wrap;
