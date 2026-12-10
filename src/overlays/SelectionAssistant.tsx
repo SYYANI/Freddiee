@@ -243,7 +243,6 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
   }
 
   const resultTitle = action === 'translate' ? t('Translation') : action === 'explain' ? (quickGlossShown ? t('Translation & Explanation') : t('AI Explanation')) : t('Ask AI')
-  const tint = action === 'translate' ? 'var(--orange)' : 'var(--accent)'
 
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>, corner: 'tl' | 'tr'): void => {
     event.preventDefault()
@@ -273,8 +272,8 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
         <div className="assistant-card assistant-material" style={size ? { width: size.width, height: size.height } : undefined}>
           <div className="resize-corner tl" onPointerDown={(event) => beginResize(event, 'tl')} title={t('Resize AI window')} />
           <div className="resize-corner tr" onPointerDown={(event) => beginResize(event, 'tr')} title={t('Resize AI window')} />
-          <div className="assistant-header" style={{ color: tint }}>
-            <Icon name={action === 'translate' ? 'translate' : 'sparkles'} size={15} />
+          <div className="assistant-header">
+            <Icon name={action === 'translate' ? 'translate' : 'sparkles'} size={15} className="secondary" />
             <strong>{resultTitle}</strong>
             <span className="spacer" />
             {onAskAgent && action !== 'translate' && (
@@ -335,7 +334,7 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
                   if (event.key === 'Enter') submitFollowUp()
                 }}
               />
-              <button type="button" className="plain-icon accent" disabled={!followUp.trim() || working} title={t('Send Follow-up')} aria-label={t('Send Follow-up')} onClick={() => submitFollowUp()}>
+              <button type="button" className="plain-icon assistant-send" disabled={!followUp.trim() || working} title={t('Send Follow-up')} aria-label={t('Send Follow-up')} onClick={() => submitFollowUp()}>
                 <Icon name="arrow.up.circle.fill" size={19} />
               </button>
               <button

@@ -781,34 +781,77 @@ html[data-appearance="paper"] .pane-title {
 .native-library-import {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 24px;
+  gap: 20px;
+  padding: 28px;
 }
 
 .add-paper h1,
 .arxiv-import h1,
 .native-library-import h1 {
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
 }
 
-.add-paper section {
+.add-paper-header {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
-.add-paper h3 {
-  font-size: 13px;
-  font-weight: 700;
+.add-paper-subtitle {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.add-paper-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.add-paper-omnibar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 12px 6px 14px;
+  border-radius: 999px;
+  background: rgba(18, 19, 23, 0.035);
+}
+
+html[data-appearance="paper"] .add-paper-omnibar {
+  background: var(--field-bg);
+}
+
+.add-paper-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  padding: 4px 0;
+  background: transparent;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.add-paper-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 .import-html-option {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  gap: 6px;
-  padding: 4px 0;
+  gap: 7px;
+  padding: 2px 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
 }
 
 .import-html-option input {
@@ -816,7 +859,8 @@ html[data-appearance="paper"] .pane-title {
   accent-color: var(--accent);
 }
 
-.import-html-option:has(input:disabled) {
+.import-html-option:has(input:disabled),
+.import-html-option:has(button:disabled) {
   opacity: 0.5;
 }
 
@@ -825,8 +869,8 @@ html[data-appearance="paper"] .pane-title {
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.035);
+  border-radius: 14px;
+  background: rgba(18, 19, 23, 0.035);
 }
 
 .import-progress-top {
@@ -835,15 +879,18 @@ html[data-appearance="paper"] .pane-title {
 }
 
 .import-progress-title {
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12.5px;
+  font-weight: 500;
 }
 
 .import-progress-detail {
   font-size: 12px;
+  line-height: 1.45;
 }
 
 .import-error {
+  font-size: 12.5px;
+  line-height: 1.45;
   color: var(--red);
   white-space: pre-wrap;
 }

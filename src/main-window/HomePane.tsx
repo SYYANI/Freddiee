@@ -476,16 +476,17 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
             )}
           </section>
         ) : isEmptyLibrary ? (
-          <section className="home-empty-library home-surface">
+          <section className="home-empty-library">
+            <h1 className="home-empty-headline">{t('Add Your First Paper')}</h1>
             <p className="home-empty-text">
               {t('Paste an arXiv link or web address above, drop a PDF anywhere, or start a new writing.')}
             </p>
             <div className="home-empty-actions">
-              <Button onClick={() => void choosePDF()}>
+              <Button prominent large onClick={() => void choosePDF()}>
                 <Icon name="doc.badge.plus" size={14} />
                 <span>{t('Choose PDF…')}</span>
               </Button>
-              <Button onClick={() => void createWriting()}>
+              <Button large onClick={() => void createWriting()}>
                 <Icon name="square.and.pencil" size={14} />
                 <span>{t('New Writing')}</span>
               </Button>

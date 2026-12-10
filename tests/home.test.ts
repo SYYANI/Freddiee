@@ -63,6 +63,7 @@ vi.mock('../src/readers/PdfView', () => ({ PdfView: () => createElement('div', {
 vi.mock('../src/readers/DualPdfView', () => ({ DualPdfView: () => createElement('div', { className: 'mock-dual-pdf-view' }) }))
 vi.mock('../src/readers/HtmlView', () => ({ HtmlView: () => createElement('div', { className: 'mock-html-view' }) }))
 
+import { AddPaperSheet } from '../src/main-window/AddPaperSheet'
 import { HomePane } from '../src/main-window/HomePane'
 import { MainWindow } from '../src/main-window/MainWindow'
 import { ReadingResumeStore } from '../src/main-window/readingResumeStore'
@@ -878,5 +879,59 @@ describe('HomePane and MainWindow integration', () => {
     expect(mainWindow.classList.contains('inspector-hidden')).toBe(true)
     expect(window.freddie.library.selectPaper).not.toHaveBeenCalled()
     expect(window.freddie.settings.save).not.toHaveBeenCalled()
+  })
+
+  it('renders the open-space empty library hero and routes unified AddPaperSheet inputs cleanly', async () => {
+    mockSnapshot.papers = []
+    mockSnapshot.writings = []
+    mockSnapshot.attachments = []
+    mockSnapshot.readingStates = []
+
+    await act(async () => {
+      root.render(createElement(HomePane, {
+        onSelectPaper: () => {},
+        onOpenCitation: () => {}
+      }))
+    })
+
+    const emptySection = container.querySelector('.home-empty-library')!
+    expect(emptySection.classList.contains('home-surface')).toBe(false)
+    expect(emptySection.querySelector('.home-empty-headline')?.textContent).toBe('Add Your First Paper')
+
+    const imported: string[] = []
+    await act(async () => {
+      root.render(createElement(AddPaperSheet, {
+        onClose: () => {},
+        onImported: (paper) => imported.push(paper.id)
+      }))
+    })
+
+    expect(container.querySelector('.import-html-option')).toBeNull()
+    const input = container.querySelector<HTMLInputElement>('.add-paper-input')!
+    const setNativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+
+    await act(async () => {
+      setNativeValue.call(input, '2303.08774')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.querySelector('.import-html-option')).not.toBeNull()
+    expect(container.querySelector('.add-paper-actions .button.prominent')?.textContent).toBe('Add Paper')
+
+    await act(async () => {
+      setNativeValue.call(input, 'https://distill.pub/2020/circuits')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.querySelector('.import-html-option')).toBeNull()
+    expect(container.querySelector('.add-paper-actions .button.prominent')?.textContent).toBe('Save Page')
+
+    vi.mocked(window.freddie.library.importPaper).mockResolvedValueOnce(makePaper(paperIds.three))
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.add-paper-actions .button.prominent')!.click()
+    })
+    expect(window.freddie.library.importPaper).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'web',
+      url: 'https://distill.pub/2020/circuits'
+    }))
+    expect(imported).toEqual([paperIds.three])
   })
 })

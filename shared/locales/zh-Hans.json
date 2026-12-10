@@ -1121,5 +1121,7 @@
  "Verified %lld source passages.": "已核验 %lld 处原文段落。",
  "Web Search": "联网搜索",
  "Writing answer…": "正在作答…",
- "“%@” will be permanently deleted.": "“%@”将被永久删除。"
+ "“%@” will be permanently deleted.": "“%@”将被永久删除。",
+ "2303.08774 or https://example.com/paper": "2303.08774 或 https://example.com/paper",
+ "Ask across your papers, notes, and writings, with cited sources.": "跨论文、笔记与写作稿提问，回答均附原文出处。"
 }

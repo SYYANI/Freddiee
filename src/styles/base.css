@@ -7,12 +7,15 @@
   --font-serif: "New York", "Iowan Old Style", "Songti SC", "STSong", Georgia, "Noto Serif CJK SC", serif;
   --font-mono: "SF Mono", ui-monospace, Menlo, "Cascadia Mono", Consolas, "Noto Sans Mono", monospace;
 
-  --text: rgba(0, 0, 0, 0.85);
-  --text-secondary: rgba(0, 0, 0, 0.5);
-  --text-tertiary: rgba(0, 0, 0, 0.26);
-  --text-quaternary: rgba(0, 0, 0, 0.1);
-  --separator: rgba(0, 0, 0, 0.1);
-  --separator-strong: rgba(0, 0, 0, 0.15);
+  --action: #121317;
+  --action-hover: #272930;
+  --action-pressed: #000000;
+  --text: #121317;
+  --text-secondary: #45474d;
+  --text-tertiary: rgba(18, 19, 23, 0.48);
+  --text-quaternary: rgba(18, 19, 23, 0.16);
+  --separator: rgba(18, 19, 23, 0.08);
+  --separator-strong: rgba(18, 19, 23, 0.14);
   --accent: #007aff;
   --accent-pressed: #0062cc;
   --link: #0068da;
@@ -20,9 +23,9 @@
   --orange: #ff9500;
   --red: #ff3b30;
   --yellow: #ffcc00;
-  --fill: rgba(0, 0, 0, 0.05);
-  --fill-strong: rgba(0, 0, 0, 0.09);
-  --selection-gray: rgba(0, 0, 0, 0.1);
+  --fill: rgba(18, 19, 23, 0.048);
+  --fill-strong: rgba(18, 19, 23, 0.085);
+  --selection-gray: rgba(18, 19, 23, 0.08);
   --control-bg: #ffffff;
 
   /*
@@ -51,31 +54,32 @@
   color-scheme: light;
   font-family: var(--font);
   font-size: 13px;
-  line-height: 1.32;
+  line-height: 1.45;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* Without a native window material the surfaces are opaque, as on Macs with reduced effects. */
+/* Without a native window material, default to a crisp white surface and quiet light panes. */
 html[data-platform="linux"],
 html[data-platform="darwin"][data-backdrop="none"] {
-  --window-bg: #e9ecef;
-  --sidebar-bg: #e8e9ec;
-  --sidebar-tint: #e1e4ee;
-  --reader-bg: #fbfbfc;
-  --inspector-bg: #f6f7f8;
-  --glass-bg: rgba(255, 255, 255, 0.92);
+  --window-bg: #ffffff;
+  --sidebar-bg: #f8f9fa;
+  --sidebar-tint: transparent;
+  --reader-bg: #ffffff;
+  --inspector-bg: #fcfcfd;
+  --glass-bg: rgba(255, 255, 255, 0.94);
 }
 
-/* Without native Acrylic (see below), keep the surfaces nearly opaque. */
+/* Without native Acrylic (see below), keep clean white and faint neutral surfaces. */
 html[data-platform="win32"] {
   --window-radius: 8px;
-  --sidebar-bg: rgba(232, 233, 236, 0.95);
-  --sidebar-tint: rgba(220, 225, 240, 0.5);
-  --reader-bg: #fbfbfc;
-  --inspector-bg: #f6f7f8;
-  --glass-bg: rgba(255, 255, 255, 0.92);
+  --window-bg: #ffffff;
+  --sidebar-bg: rgba(248, 249, 250, 0.96);
+  --sidebar-tint: transparent;
+  --reader-bg: #ffffff;
+  --inspector-bg: #fcfcfd;
+  --glass-bg: rgba(255, 255, 255, 0.94);
 }
 
 /* With native Acrylic, tint each surface lightly; PDF pages keep their own white. */
@@ -96,6 +100,9 @@ html[data-platform="darwin"][data-backdrop="material"]:not([data-appearance="pap
 
 /* Paper Tone: warm, opaque surfaces with a faint paper grain. */
 html[data-appearance="paper"] {
+  --action: #211b14;
+  --action-hover: #332b20;
+  --action-pressed: #14100b;
   --window-bg: #f6f2e7;
   --sidebar-bg: #eae8e1;
   --sidebar-tint: transparent;
@@ -218,17 +225,17 @@ h1, h2, h3, h4, p {
 }
 
 .caption {
-  font-size: 10px;
-  line-height: 1.3;
+  font-size: 11.5px;
+  line-height: 1.38;
 }
 
 .caption2 {
-  font-size: 10px;
-  line-height: 1.25;
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .caption-medium {
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 500;
 }
 
@@ -422,38 +429,41 @@ body.window-inactive .segment {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-height: 22px;
-  padding: 2px 11px;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 14px;
   border: 0;
-  border-radius: 6px;
-  background: var(--fill-strong);
+  border-radius: 999px;
+  background: var(--fill);
   color: var(--text);
   font-size: 13px;
+  font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  box-shadow: inset 0 0 0 0.5px rgba(18, 19, 23, 0.1);
+  transition: background-color 0.12s ease, opacity 0.12s ease;
 }
 
 .button:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--fill-strong);
 }
 
 .button:active:not(:disabled) {
-  background: rgba(0, 0, 0, 0.16);
+  background: rgba(18, 19, 23, 0.13);
 }
 
 .button.prominent {
-  background: var(--accent);
+  background: var(--action);
   color: #fff;
+  box-shadow: none;
 }
 
 .button.prominent:hover:not(:disabled) {
-  background: #1a84ff;
+  background: var(--action-hover);
 }
 
 .button.prominent:active:not(:disabled) {
-  background: var(--accent-pressed);
+  background: var(--action-pressed);
 }
 
 .button.destructive {
@@ -461,15 +471,15 @@ body.window-inactive .segment {
 }
 
 .button.small {
-  min-height: 20px;
-  padding: 1px 9px;
+  min-height: 24px;
+  padding: 2px 11px;
   font-size: 12px;
-  border-radius: 5px;
+  border-radius: 999px;
 }
 
 .button.large {
-  min-height: 30px;
-  padding: 5px 16px;
+  min-height: 34px;
+  padding: 6px 18px;
   font-size: 14px;
   border-radius: 999px;
 }
@@ -482,7 +492,7 @@ body.window-inactive .segment {
 }
 
 .button.glass-button.prominent {
-  background: var(--accent);
+  background: var(--action);
   color: #fff;
 }
 
@@ -781,7 +791,7 @@ textarea::placeholder {
   overflow: auto;
   border-radius: 24px;
   background: #fff;
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 24px 70px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 0 0 0.5px rgba(18, 19, 23, 0.1), 0 12px 36px rgba(18, 19, 23, 0.12);
   animation: sheet-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.1);
 }
 
@@ -820,13 +830,14 @@ html[data-appearance="paper"] .sheet {
 }
 
 .alert-sheet h2 {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .alert-sheet p {
-  font-size: 11px;
-  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--text-secondary);
 }
 
 .alert-sheet .text-field {
@@ -887,13 +898,16 @@ html[data-appearance="paper"] .sheet {
 }
 
 .unavailable h2 {
-  font-size: 22px;
-  font-weight: 700;
-  color: rgba(0, 0, 0, 0.6);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 
 .unavailable p {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--text-secondary);
   max-width: 460px;
 }

@@ -41,7 +41,7 @@ export function AgentPane({ presentation, activePaper, wide = false, onOpenCitat
       <div className="writing-placeholder">
         <Icon name="sparkles.rectangle.stack" size={32} weight={1.3} className="tertiary" />
         <div className="writing-placeholder-buttons">
-          <Button onClick={() => void window.freddie.agent.openWindow()}>{t('Show Window')}</Button>
+          <Button prominent onClick={() => void window.freddie.agent.openWindow()}>{t('Show Window')}</Button>
           <Button onClick={() => void window.freddie.agent.closeWindow()}>{t('Move Back Here')}</Button>
         </div>
       </div>
@@ -197,15 +197,21 @@ function Conversation({ state, presentation, activePaper, onOpenCitation, onQuot
         <div className="agent-column">
           {turns.map((turn) => <TurnView key={turn.id} turn={turn} onOpenCitation={onOpenCitation} onQuoteInWriting={onQuoteInWriting} />)}
           {!turns.length && !state.running && (
-            <div className="agent-starters">
-              {activePaper ? (
-                <Starter prompt={t('How does this paper relate to my earlier notes?')} onClick={(prompt) => launchStarter(prompt, { entryPoint: 'agentPane', paperId: activePaper.id, paperTitle: activePaper.title, echoes: [] })} />
-              ) : (
-                <>
-                  <Starter prompt={t('Do newer papers answer my open questions?')} onClick={(prompt) => launchStarter(prompt, { entryPoint: 'agentPane', echoes: [] })} />
-                  <Starter prompt={t('Compare the trade-offs in papers I read recently.')} onClick={(prompt) => launchStarter(prompt, { entryPoint: 'agentPane', echoes: [] })} />
-                </>
-              )}
+            <div className="agent-empty-hero">
+              <div className="agent-empty-copy">
+                <h2 className="agent-empty-title">{t('Research Agent')}</h2>
+                <p className="agent-empty-subtitle">{t('Ask across your papers, notes, and writings, with cited sources.')}</p>
+              </div>
+              <div className="agent-starters">
+                {activePaper ? (
+                  <Starter prompt={t('How does this paper relate to my earlier notes?')} onClick={(prompt) => launchStarter(prompt, { entryPoint: 'agentPane', paperId: activePaper.id, paperTitle: activePaper.title, echoes: [] })} />
+                ) : (
+                  <>
+                    <Starter prompt={t('Do newer papers answer my open questions?')} onClick={(prompt) => launchStarter(prompt, { entryPoint: 'agentPane', echoes: [] })} />
+                    <Starter prompt={t('Compare the trade-offs in papers I read recently.')} onClick={(prompt) => launchStarter(prompt, { entryPoint: 'agentPane', echoes: [] })} />
+                  </>
+                )}
+              </div>
             </div>
           )}
           {state.pendingSeed && !state.running && <SeedCard seed={state.pendingSeed} />}
@@ -246,7 +252,7 @@ function Conversation({ state, presentation, activePaper, onOpenCitation, onQuot
 function Starter({ prompt, onClick }: { prompt: string; onClick: (prompt: string) => void }): JSX.Element {
   return (
     <button type="button" className="agent-starter" onClick={() => onClick(prompt)}>
-      <Icon name="chevron.right" size={10} className="secondary" />
+      <Icon name="sparkles" size={12} className="secondary" />
       <span>{prompt}</span>
     </button>
   )

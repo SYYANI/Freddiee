@@ -220,8 +220,17 @@ export function EchoFan({ echoes, anchor, paperId, onClose, ...actions }: EchoAc
   const preferred = anchor.left + anchor.width / 2 > window.innerWidth / 2 ? anchor.left - 10 - width : anchor.right + 10
   const left = Math.max(12, Math.min(window.innerWidth - width - 12, preferred))
   const menu = async (anchorElement: HTMLElement): Promise<void> => {
-    const choice = await popupMenu([{ id: 'dismiss', label: t('Not Related') }, { id: 'delete', label: t('Delete Record') }], anchorElement)
+    const items: MenuItemSpec[] = [
+      ...(actions.onAskAgent ? [{ id: 'agent', label: t('Ask Agent…') }, { type: 'separator' as const }] : []),
+      { id: 'dismiss', label: t('Not Related') },
+      { id: 'delete', label: t('Delete Record') }
+    ]
+    const choice = await popupMenu(items, anchorElement)
     try {
+      if (choice === 'agent') {
+        onClose()
+        actions.onAskAgent?.(echoes)
+      }
       if (choice === 'dismiss') await window.freddie.learning.dismiss({ paperId }, selected.event.paperID, selected.event.id)
       if (choice === 'delete') await window.freddie.learning.forget(selected.event.paperID, selected.event.id)
     } catch (reason) {
@@ -243,7 +252,6 @@ export function EchoFan({ echoes, anchor, paperId, onClose, ...actions }: EchoAc
     <div className="echo-fan-actions">
       <Button small prominent onClick={() => { onClose(); actions.onOpenCitation(echoCitation(selected.event), undefined, selected.event.quote) }}>{t('Open in Paper')}</Button>
       {selected.event.quote && actions.onQuote && <Button small onClick={quote}>{t('Quote in Writing')}</Button>}
-      {actions.onAskAgent && <Button small onClick={() => { onClose(); actions.onAskAgent?.(echoes) }}>{t('Ask Agent')}</Button>}
       <span className="spacer" />
       <MoreButton onClick={(element) => void menu(element)} />
     </div>

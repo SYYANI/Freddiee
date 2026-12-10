@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { classifyHomeInput } from '../../shared/home'
 import type { ImportProgress, Paper } from '../../shared/types'
 import { useT } from '../app/context'
 import { errorText } from '../app/native'
-import { Button, ProgressBar, Sheet } from '../ui/controls'
+import { Button, Checkbox, ProgressBar, Sheet } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 
 export function ImportProgressView({ progress }: { progress: ImportProgress }): JSX.Element {
@@ -21,17 +22,27 @@ export function ImportProgressView({ progress }: { progress: ImportProgress }): 
 
 export function AddPaperSheet({ onClose, onImported }: { onClose: () => void; onImported: (paper: Paper) => void }): JSX.Element {
   const t = useT()
-  const [arxiv, setArxiv] = useState('')
+  const [input, setInput] = useState('')
   const [includeHTML, setIncludeHTML] = useState(false)
-  const [webURL, setWebURL] = useState('')
   const [importing, setImporting] = useState(false)
   const [progress, setProgress] = useState<ImportProgress | null>(null)
   const [error, setError] = useState<string>()
   const operation = useRef<string>()
-  const arxivField = useRef<HTMLInputElement>(null)
+  const inputField = useRef<HTMLInputElement>(null)
+
+  const trimmed = input.trim()
+  const intent = useMemo(() => classifyHomeInput(trimmed), [trimmed])
+  const isArxivCandidate = intent.kind === 'arxiv' || trimmed.toLowerCase().startsWith('arxiv')
+  const isWebCandidate = intent.kind === 'webPage' || (!isArxivCandidate && trimmed.includes('.') && !trimmed.includes(' '))
+
+  const primaryLabel = intent.kind === 'arxiv'
+    ? t('Add Paper')
+    : isWebCandidate
+      ? t('Save Page')
+      : t('Import')
 
   useEffect(() => {
-    arxivField.current?.focus()
+    inputField.current?.focus()
     return window.freddie.library.onImportProgress((value) => {
       if (value.operationId === operation.current) setProgress(value)
     })
@@ -53,18 +64,17 @@ export function AddPaperSheet({ onClose, onImported }: { onClose: () => void; on
     }
   }
 
-  const importArxiv = (): void => {
-    if (importing || !arxiv.trim()) return
+  const submitInput = (): void => {
+    if (importing || !trimmed) return
     const operationId = crypto.randomUUID()
     operation.current = operationId
-    void run(() => window.freddie.library.importPaper({ type: 'arxiv', value: arxiv, includeHTML, operationId }))
-  }
-
-  const importWeb = (): void => {
-    if (importing || !webURL.trim()) return
-    const operationId = crypto.randomUUID()
-    operation.current = operationId
-    void run(() => window.freddie.library.importPaper({ type: 'web', url: webURL, operationId }))
+    if (isWebCandidate) {
+      const url = intent.kind === 'webPage' ? intent.url : trimmed
+      void run(() => window.freddie.library.importPaper({ type: 'web', url, operationId }))
+    } else {
+      const value = intent.kind === 'arxiv' ? intent.queryId : trimmed
+      void run(() => window.freddie.library.importPaper({ type: 'arxiv', value, includeHTML, operationId }))
+    }
   }
 
   const cancel = (): void => {
@@ -75,43 +85,76 @@ export function AddPaperSheet({ onClose, onImported }: { onClose: () => void; on
   return (
     <Sheet width={520} onCancel={cancel} label={t('Add a paper')}>
       <div className="add-paper">
-        <h1>{t('Add a paper')}</h1>
-        <section>
-          <h3><label htmlFor="import-arxiv">{t('arXiv ID or URL')}</label></h3>
-          <input
-            id="import-arxiv"
-            ref={arxivField}
-            className="text-field rounded"
-            value={arxiv}
-            placeholder={t('2303.08774 or https://arxiv.org/abs/2303.08774')}
-            onChange={(event) => setArxiv(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && importArxiv()}
-          />
-          <label className="import-html-option" title={t('Adds a localized HTML copy for HTML reading and translation. Import may take longer.')}>
-            <input type="checkbox" checked={includeHTML} onChange={(event) => setIncludeHTML(event.target.checked)} disabled={importing} />
-            <span>{t('Download HTML version')}</span>
-          </label>
-          <div><Button disabled={importing || !arxiv.trim()} onClick={importArxiv}>{t('Import from arXiv')}</Button></div>
-        </section>
-        <div className="divider" />
-        <section>
-          <h3><label htmlFor="import-web">{t('Web page URL')}</label></h3>
-          <input
-            id="import-web"
-            className="text-field rounded"
-            value={webURL}
-            placeholder={t('https://example.com/paper.html')}
-            onChange={(event) => setWebURL(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && importWeb()}
-          />
-          <div><Button disabled={importing || !webURL.trim()} onClick={importWeb}>{t('Import web page')}</Button></div>
-        </section>
-        <div className="divider" />
-        <div><Button disabled={importing} onClick={() => void run(() => window.freddie.library.importPaper({ type: 'pdf', operationId: crypto.randomUUID() }))}><Icon name="doc.badge.plus" size={15} />{t('Choose PDF...')}</Button></div>
+        <div className="add-paper-header">
+          <h1>{t('Add a paper')}</h1>
+          <p className="add-paper-subtitle">{t('Add an arXiv ID, arXiv URL, web page URL, or a local PDF.')}</p>
+        </div>
+
+        <div className="add-paper-input-group">
+          <div className="add-paper-omnibar field-well">
+            <Icon name="link" size={14} className="secondary" />
+            <input
+              id="import-omnibar"
+              ref={inputField}
+              type="text"
+              className="add-paper-input"
+              value={input}
+              disabled={importing}
+              placeholder={t('2303.08774 or https://example.com/paper')}
+              aria-label={t('arXiv ID or URL')}
+              onChange={(event) => {
+                setInput(event.target.value)
+                if (error) setError(undefined)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  submitInput()
+                }
+              }}
+            />
+            {input && !importing && (
+              <button
+                type="button"
+                className="home-omnibar-clear"
+                title={t('Clear')}
+                aria-label={t('Clear')}
+                onClick={() => {
+                  setInput('')
+                  setError(undefined)
+                  inputField.current?.focus()
+                }}
+              >
+                <Icon name="xmark.circle.fill" size={14} />
+              </button>
+            )}
+          </div>
+
+          {isArxivCandidate && (
+            <label
+              className="import-html-option"
+              title={t('Adds a localized HTML copy for HTML reading and translation. Import may take longer.')}
+            >
+              <Checkbox checked={includeHTML} onChange={setIncludeHTML} disabled={importing} label={t('Download HTML version')} />
+              <span>{t('Download HTML version')}</span>
+            </label>
+          )}
+        </div>
+
         {importing && (progress ? <ImportProgressView progress={progress} /> : <ProgressBar />)}
         {error && <div className="import-error selectable">{error}</div>}
-        <div className="sheet-buttons">
+
+        <div className="add-paper-actions">
+          <Button
+            disabled={importing}
+            onClick={() => void run(() => window.freddie.library.importPaper({ type: 'pdf', operationId: crypto.randomUUID() }))}
+          >
+            <Icon name="doc.badge.plus" size={14} />
+            <span>{t('Choose PDF…')}</span>
+          </Button>
+          <span className="spacer" />
           <Button onClick={cancel}>{importing ? t('Cancel') : t('Close')}</Button>
+          <Button prominent disabled={importing || !trimmed} onClick={submitInput}>{primaryLabel}</Button>
         </div>
       </div>
     </Sheet>

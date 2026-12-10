@@ -31,7 +31,7 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .settings-window {
 .settings-title {
   height: 22px;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 22px;
 }
 
@@ -130,7 +130,8 @@ html[data-appearance="paper"] .settings-tab.selected {
 .form-section-title {
   margin: 0 0 8px 10px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .form-group {

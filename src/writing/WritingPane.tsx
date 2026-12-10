@@ -191,7 +191,7 @@ export function WritingPane({ presentation, onOpenCitation }: {
       <div className="writing-placeholder">
         <Icon name="square.and.pencil" size={32} weight={1.3} className="tertiary" />
         <div className="writing-placeholder-buttons">
-          <Button onClick={() => void window.freddie.writings.openWindow()}>{t('Show Window')}</Button>
+          <Button prominent onClick={() => void window.freddie.writings.openWindow()}>{t('Show Window')}</Button>
           <Button onClick={() => void window.freddie.writings.closeWindow()}>{t('Move Back Here')}</Button>
         </div>
       </div>
@@ -203,7 +203,7 @@ export function WritingPane({ presentation, onOpenCitation }: {
       <div className="writing-empty">
         <Icon name="square.and.pencil" size={32} weight={1.3} className="tertiary" />
         <span>{t('No Writings Yet')}</span>
-        <Button onClick={() => void createWriting()}>{t('New Writing')}</Button>
+        <Button prominent onClick={() => void createWriting()}>{t('New Writing')}</Button>
       </div>
     )
   }
