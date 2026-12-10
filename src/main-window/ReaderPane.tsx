@@ -1068,8 +1068,8 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           <div className="translate-more">
             <span>{t('Translated pages 1–%@ of %@.', String(translated.translatedLastPage), String(originalPageCount))}</span>
             <span className="spacer" />
-            {continuable && <Button small prominent glass onClick={() => continuePDF()}>{t('Translate pages %@–%@', String(translated.translatedLastPage + 1), String(Math.min(translated.translatedLastPage + batch, originalPageCount)))}</Button>}
-            {continuable && translated.translatedLastPage + batch < originalPageCount && <Button small glass onClick={() => continuePDF(originalPageCount)}>{t('Translate All')}</Button>}
+            {continuable && <Button small prominent onClick={() => continuePDF()}>{t('Translate pages %@–%@', String(translated.translatedLastPage + 1), String(Math.min(translated.translatedLastPage + batch, originalPageCount)))}</Button>}
+            {continuable && translated.translatedLastPage + batch < originalPageCount && <Button small onClick={() => continuePDF(originalPageCount)}>{t('Translate All')}</Button>}
           </div>
         )}
         <div className="bottom-overlays">

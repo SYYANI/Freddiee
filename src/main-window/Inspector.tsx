@@ -4,7 +4,7 @@ import { commonItemTypes, decodeEditableAuthors, displayAuthors, editableAuthors
 import { formatDate, useApp } from '../app/context'
 import { confirmDestructive, errorText, popupMenu } from '../app/native'
 import { useSyncNoteEditing, useSyncReaderActivity } from '../app/syncActivity'
-import { IconButton, Spinner } from '../ui/controls'
+import { EmptyState, IconButton, Spinner } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 import { NoteMarkdown } from '../ui/NoteMarkdown'
 import { WritingPane } from '../writing/WritingPane'
@@ -57,10 +57,7 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
             <WritingsSection paper={paper} onOpenWriting={onOpenWriting} onCreateWriting={() => onCreateWritingAbout(paper)} />
           </div>
         ) : (
-          <div className="inspector-empty">
-            <Icon name="doc.text" size={32} weight={1.3} className="tertiary" />
-            <span>{t('No Paper Selected')}</span>
-          </div>
+          <EmptyState prominence="pane" icon="doc.text" title={t('No Paper Selected')} />
         )
       ) : mode === 'learning' ? (
         <div className="inspector-scroll">{learning ?? <div className="echoes-empty secondary">{t('No Paper Selected')}</div>}</div>

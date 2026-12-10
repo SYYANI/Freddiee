@@ -4,7 +4,7 @@ import type { Paper } from '../../shared/types'
 import { citationDestination } from '../../shared/writing'
 import { formatDate, useApp } from '../app/context'
 import { confirmDestructive, popupMenu } from '../app/native'
-import { Button, IconButton, PromptSheet, Spinner } from '../ui/controls'
+import { EmptyState, Button, IconButton, PromptSheet, Spinner } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 import { NoteMarkdown } from '../ui/NoteMarkdown'
 import { useAgentState } from './seeds'
@@ -38,13 +38,10 @@ export function AgentPane({ presentation, activePaper, wide = false, onOpenCitat
   if (!state) return <div className="agent-pane" />
   if (presentation === 'inspector' && state.windowOpen) {
     return (
-      <div className="writing-placeholder">
-        <Icon name="sparkles.rectangle.stack" size={32} weight={1.3} className="tertiary" />
-        <div className="writing-placeholder-buttons">
-          <Button prominent onClick={() => void window.freddie.agent.openWindow()}>{t('Show Window')}</Button>
-          <Button onClick={() => void window.freddie.agent.closeWindow()}>{t('Move Back Here')}</Button>
-        </div>
-      </div>
+      <EmptyState prominence="pane" icon="sparkles.rectangle.stack" iconLabel={t('Agent in a Separate Window')}>
+        <Button prominent onClick={() => void window.freddie.agent.openWindow()}>{t('Show Window')}</Button>
+        <Button onClick={() => void window.freddie.agent.closeWindow()}>{t('Move Back Here')}</Button>
+      </EmptyState>
     )
   }
 

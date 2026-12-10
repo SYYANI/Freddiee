@@ -157,7 +157,7 @@ html[data-effects="reduced"] .assistant-material {
   align-items: center;
   gap: 4px;
   padding: 6px;
-  border-radius: 22px;
+  border-radius: var(--radius-large);
 }
 
 .circle-button {
@@ -194,7 +194,7 @@ html[data-effects="reduced"] .assistant-material {
   align-items: center;
   gap: 6px;
   padding: 6px 6px 6px 14px;
-  border-radius: 24px;
+  border-radius: var(--radius-large);
 }
 
 .assistant-question-field input,
@@ -215,7 +215,7 @@ html[data-effects="reduced"] .assistant-material {
   flex-direction: column;
   gap: 10px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -296,7 +296,7 @@ html[data-effects="reduced"] .assistant-material {
   align-self: flex-end;
   max-width: 85%;
   padding: 6px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: rgba(0, 122, 255, 0.1);
   font-size: 13px;
 }
@@ -364,12 +364,12 @@ html[data-effects="reduced"] .assistant-material {
   padding: 8px 11px;
   overflow: hidden;
   border: 0.5px solid color-mix(in srgb, var(--text) 12%, transparent);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   /* The bubble lies over the lines after the selection; glass alone lets them show through. */
   background: color-mix(in srgb, var(--window-bg) 84%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
   backdrop-filter: blur(20px) saturate(1.6);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--glass-shadow);
   color: var(--text);
   font-size: 13px;
   line-height: 1.5;
@@ -393,7 +393,7 @@ html[data-effects="reduced"] .assistant-material {
   padding: 14px;
   max-height: calc(100vh - 24px);
   overflow: auto;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   box-sizing: border-box;
 }
 .echo-fan .echo-top-card { animation: echo-rise 0.25s ease-out; }
@@ -413,7 +413,7 @@ html[data-effects="reduced"] .assistant-material {
   padding: 7px;
   overflow: hidden;
   border: 0.5px solid color-mix(in srgb, var(--text) 8%, transparent);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   box-sizing: border-box;
   background: var(--window-bg);
   box-shadow: 0 2px 3px rgba(0, 0, 0, 0.08);
@@ -435,7 +435,7 @@ html[data-effects="reduced"] .assistant-material {
   max-width: 320px;
   padding: 6px 11px;
   border: 0;
-  border-radius: 15px;
+  border-radius: var(--radius-panel);
   color: var(--text);
   font-size: 12px;
 }
@@ -443,7 +443,7 @@ html[data-effects="reduced"] .assistant-material {
 .selection-recall-chip[aria-expanded="true"] svg { color: var(--accent); }
 .selection-recall-chip .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selection-recall-chip .caption { flex: none; color: var(--text-secondary); white-space: nowrap; }
-.selection-recall-card { display: flex; flex-direction: column; gap: 10px; width: min(460px, calc(100vw - 32px)); max-height: 260px; padding: 14px; overflow: auto; border-radius: 14px; box-sizing: border-box; font-size: 13px; line-height: 1.5; }
+.selection-recall-card { display: flex; flex-direction: column; gap: 10px; width: min(460px, calc(100vw - 32px)); max-height: 260px; padding: 14px; overflow: auto; border-radius: var(--radius-panel); box-sizing: border-box; font-size: 13px; line-height: 1.5; }
 .selection-recall-title { display: flex; align-items: center; gap: 7px; color: var(--accent); }
 .selection-recall-title strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .selection-recall-title .spacer { flex: 1; }
@@ -481,7 +481,7 @@ html[data-effects="reduced"] .assistant-material {
   max-height: 360px;
   padding: 16px;
   overflow: auto;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   box-sizing: border-box;
   transform: translateX(-50%);
   font-weight: 400;

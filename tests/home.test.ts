@@ -777,6 +777,12 @@ describe('HomePane and MainWindow integration', () => {
     expect(container.textContent).toContain('How do attention heads specialize across layers?')
     expect(container.textContent).toContain('From “Attention Is All You Need” · p. 4')
     expect(container.querySelector('.progress-bar')).toBeNull()
+    expect(document.activeElement).not.toBe(container.querySelector('.home-omnibar-input'))
+    expect(container.querySelector('.home-omnibar-actions .home-omnibar-inline-action')?.textContent).toBe('Choose PDF…')
+    expect(container.querySelector('.home-omnibar-actions .button')).toBeNull()
+    for (const list of container.querySelectorAll('.home-list')) {
+      expect(list.classList.contains('home-surface')).toBe(false)
+    }
 
     // Keyboard navigation on the fanned hand selects the older card on the left, then back to the right.
     const handFan = container.querySelector<HTMLDivElement>('.home-hand-fan')!
@@ -896,7 +902,22 @@ describe('HomePane and MainWindow integration', () => {
 
     const emptySection = container.querySelector('.home-empty-library')!
     expect(emptySection.classList.contains('home-surface')).toBe(false)
-    expect(emptySection.querySelector('.home-empty-headline')?.textContent).toBe('Add Your First Paper')
+    expect(emptySection.classList.contains('empty-state')).toBe(true)
+    expect(emptySection.querySelector('h2')?.textContent).toBe('Add Your First Paper')
+
+    // With papers but no writings yet, the Writing column keeps the quiet header action and a single aligned placeholder line.
+    mockSnapshot.papers = [makePaper(paperIds.one, { title: 'Fresh Paper' })]
+    await act(async () => {
+      root.render(createElement(HomePane, {
+        onSelectPaper: () => {},
+        onOpenCitation: () => {}
+      }))
+    })
+    const emptyWriting = container.querySelector('.home-writing-empty')!
+    expect(emptyWriting.classList.contains('home-surface')).toBe(false)
+    expect(emptyWriting.textContent).toBe('No Writings Yet')
+    const writingSection = emptyWriting.closest('.home-section')!
+    expect(writingSection.querySelector('.home-header-action')?.textContent).toContain('New Writing')
 
     const imported: string[] = []
     await act(async () => {

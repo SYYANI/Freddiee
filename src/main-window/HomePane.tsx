@@ -8,13 +8,9 @@ import {
   classifyHomeInput,
   continueReadFraction,
   continueTranslatedFraction,
-  hasUsableTranslationRoute,
-  homeDismissedSetupNoticeKey,
   homeHandLimit,
   inferPaperSourceKind,
-  looksLikeAgentQuestion,
   searchHome,
-  submitsToAgent,
   writingExcerpt,
   type CardHandPlacement,
   type HomeContinueReadingItem,
@@ -28,19 +24,11 @@ import type { AgentSeedContext } from '../../shared/agent'
 import { useApp } from '../app/context'
 import { alertError, errorText } from '../app/native'
 import { relativeTime } from '../learning/preview'
-import { Button, Checkbox, IconButton } from '../ui/controls'
+import { Button, Checkbox, EmptyState, IconButton } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 import { ImportProgressView } from './AddPaperSheet'
 import { renderHomePdfThumbnail } from './homePdfThumbnail'
 import { readingResumeStore } from './readingResumeStore'
-
-function readSetupNoticeDismissed(): boolean {
-  try {
-    return localStorage.getItem(homeDismissedSetupNoticeKey) === 'true'
-  } catch {
-    return false
-  }
-}
 
 export interface HomePaneProps {
   onSelectPaper: (paperId: string) => void
@@ -60,7 +48,7 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
   const [includeHTML, setIncludeHTML] = useState(false)
   const [importState, setImportState] = useState<{ operationId: string; progress: ImportProgress; importing: boolean } | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
-  const [setupDismissed, setSetupDismissed] = useState(readSetupNoticeDismissed)
+  const [searchIndex, setSearchIndex] = useState(0)
   const [excerpts, setExcerpts] = useState<Record<string, string | null>>({})
   const [openQuestion, setOpenQuestion] = useState<HomeOpenQuestion | null>(null)
   const activeOperationRef = useRef<string>()
@@ -152,7 +140,13 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
     intent.kind === 'search' ? searchHome(intent.query, snapshot.papers, snapshot.writings) : null,
   [intent, snapshot.papers, snapshot.writings])
 
-  const showSetupNotice = !setupDismissed && !hasUsableTranslationRoute(snapshot.settings, snapshot.models, snapshot.providers)
+  const searchItems = [
+    ...(searchResults?.papers.map((paper) => ({ id: paper.id, kind: 'paper' as const })) ?? []),
+    ...(searchResults?.writings.map((writing) => ({ id: writing.id, kind: 'writing' as const })) ?? [])
+  ]
+  const activeSearchIndex = Math.min(searchIndex, searchItems.length - 1)
+  const activeSearchItem = searchItems[activeSearchIndex]
+  const activeSearchId = activeSearchItem ? `home-result-${activeSearchItem.kind}-${activeSearchItem.id}` : undefined
   const isEmptyLibrary = snapshot.papers.length === 0 && snapshot.writings.length === 0
 
   const choosePDF = async (): Promise<void> => {
@@ -253,20 +247,6 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
     }
   }
 
-  const openTranslationSetup = (): void => {
-    if (snapshot.settings.quickSetupHidden) void window.freddie.settings.save({ quickSetupHidden: false })
-    void window.freddie.settings.openSettings('general')
-  }
-
-  const dismissSetupNotice = (): void => {
-    setSetupDismissed(true)
-    try {
-      localStorage.setItem(homeDismissedSetupNoticeKey, 'true')
-    } catch {
-      // Storing the dismissal is a convenience.
-    }
-  }
-
   const askAgent = (query: string): void => {
     setInput('')
     onAskAgent?.(query, { entryPoint: 'homeOmnibar', echoes: [] })
@@ -283,29 +263,33 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
   }
 
   const handleOmnibarKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === 'Escape' && input && !importing) {
+    if (event.nativeEvent.isComposing || importing) return
+    if (event.key === 'Escape' && input) {
       event.preventDefault()
       setInput('')
+      setSearchIndex(0)
       setImportError(null)
       return
     }
-    if (event.key !== 'Enter' || importing || event.nativeEvent.isComposing) return
-    // A question goes to the agent; a title someone pasted stays a search.
-    if (intent.kind === 'search' && onAskAgent && submitsToAgent(intent.query, snapshot.papers.map((paper) => paper.title))) {
+    if (activeSearchItem && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault()
-      askAgent(intent.query)
+      const index = Math.max(0, Math.min(searchItems.length - 1, activeSearchIndex + (event.key === 'ArrowDown' ? 1 : -1)))
+      setSearchIndex(index)
+      const item = searchItems[index]
+      document.getElementById(`home-result-${item.kind}-${item.id}`)?.scrollIntoView?.({ block: 'nearest' })
       return
     }
+    if (event.key !== 'Enter') return
     if (intent.kind === 'arxiv') {
       event.preventDefault()
       void submitArxiv(intent.queryId)
     } else if (intent.kind === 'webPage') {
       event.preventDefault()
       void submitWebPage(intent.url)
-    } else if (intent.kind === 'search' && searchResults && !searchResults.isEmpty) {
+    } else if (activeSearchItem) {
       event.preventDefault()
-      if (searchResults.papers[0]) onSelectPaper(searchResults.papers[0].id)
-      else if (searchResults.writings[0]) void openWriting(searchResults.writings[0].id)
+      if (activeSearchItem.kind === 'paper') onSelectPaper(activeSearchItem.id)
+      else void openWriting(activeSearchItem.id)
     }
   }
 
@@ -333,7 +317,9 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
     const kind = inferPaperSourceKind(paper, snapshot.attachments)
     const authors = paper.authors.length > 0 ? displayAuthors(paper, t) : undefined
     return (
-      <button key={paper.id} type="button" className="home-list-row" onClick={() => onSelectPaper(paper.id)}>
+      <button key={paper.id} type="button" className="home-list-row" id={`home-result-paper-${paper.id}`}
+        role="option" aria-selected={activeSearchItem?.kind === 'paper' && activeSearchItem.id === paper.id}
+        tabIndex={-1} onClick={() => onSelectPaper(paper.id)}>
         <span className="home-item-title">{paper.title}</span>
         <span className="home-item-meta">
           <span>{authors ? `${authors} · ${sourceTitle(kind)}` : sourceTitle(kind)}</span>
@@ -342,10 +328,13 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
     )
   }
 
-  const renderWritingRow = (writing: WritingMetadata, showExcerpt: boolean): JSX.Element => {
-    const excerpt = showExcerpt ? excerpts[`${writing.id}:${writing.modifiedAt}`] : null
+  const renderWritingRow = (writing: WritingMetadata, inSearch: boolean): JSX.Element => {
+    const excerpt = !inSearch ? excerpts[`${writing.id}:${writing.modifiedAt}`] : null
     return (
-      <button key={writing.id} type="button" className="home-list-row" onClick={() => void openWriting(writing.id)}>
+      <button key={writing.id} type="button" className="home-list-row"
+        id={inSearch ? `home-result-writing-${writing.id}` : undefined} role={inSearch ? 'option' : undefined}
+        aria-selected={inSearch ? activeSearchItem?.kind === 'writing' && activeSearchItem.id === writing.id : undefined}
+        tabIndex={inSearch ? -1 : undefined} onClick={() => void openWriting(writing.id)}>
         <span className="home-item-title">{writing.title || t('Untitled Writing')}</span>
         {excerpt && <span className="home-writing-excerpt">{excerpt}</span>}
         <span className="home-item-meta">
@@ -355,22 +344,70 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
     )
   }
 
+  const renderWritingSection = (): JSX.Element => (
+    <section className="home-section" aria-label={t('Writing')}>
+      <div className="home-section-header">
+        <h2>{t('Writing')}</h2>
+        <span className="spacer" />
+        <button type="button" className="home-header-action" onClick={() => void createWriting()}>
+          <Icon name="square.and.pencil" size={13} />
+          <span>{t('New Writing')}</span>
+        </button>
+      </div>
+      {recentWritings.length > 0 ? (
+        <div className="home-list">
+          {recentWritings.map((writing) => renderWritingRow(writing, false))}
+        </div>
+      ) : (
+        <p className="home-writing-empty">{t('No Writings Yet')}</p>
+      )}
+    </section>
+  )
+
   return (
     <div className="home-scroll">
       <div className="home-container">
         <div className="home-top">
-          <div className="home-omnibar field-well">
-            <Icon name="magnifyingglass" size={15} className="home-omnibar-icon secondary" />
+          {isEmptyLibrary && intent.kind !== 'search' && (
+            <EmptyState className="home-empty-library" title={t('Add Your First Paper')}
+              description={t('Paste a link below or drop a PDF anywhere.')}>
+              <Button prominent large disabled={importing} onClick={() => void choosePDF()}>
+                <Icon name="doc.badge.plus" size={14} />
+                <span>{t('Choose PDF…')}</span>
+              </Button>
+              <Button large onClick={() => void createWriting()}>
+                <Icon name="square.and.pencil" size={14} />
+                <span>{t('New Writing')}</span>
+              </Button>
+            </EmptyState>
+          )}
+          <div
+            className="home-omnibar field-well"
+            onMouseDown={(event) => {
+              if (importing) return
+              const target = event.target as HTMLElement
+              if (target.closest('button, input, label')) return
+              event.preventDefault()
+              inputRef.current?.focus()
+            }}
+          >
+            <Icon name="magnifyingglass" size={14} className="home-omnibar-icon secondary" />
             <input
               ref={inputRef}
               type="text"
               className="home-omnibar-input"
               value={input}
+              role="combobox"
+              aria-expanded={Boolean(searchResults && !searchResults.isEmpty)}
+              aria-controls={searchResults && !searchResults.isEmpty ? 'home-search-results' : undefined}
+              aria-activedescendant={activeSearchId}
+              aria-autocomplete="list"
               disabled={importing}
               placeholder={t('Search papers and writings, or paste a link to add…')}
               aria-label={t('Search papers and writings, or paste a link to add…')}
               onChange={(event) => {
                 setInput(event.target.value)
+                setSearchIndex(0)
                 if (importError) setImportError(null)
               }}
               onKeyDown={handleOmnibarKeyDown}
@@ -383,6 +420,7 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
                 aria-label={t('Clear')}
                 onClick={() => {
                   setInput('')
+                  setSearchIndex(0)
                   setImportError(null)
                   inputRef.current?.focus()
                 }}
@@ -391,11 +429,18 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
               </button>
             )}
             <div className="home-omnibar-actions">
-              {intent.kind === 'empty' && (
-                <Button small disabled={importing} onClick={() => void choosePDF()}>
-                  <Icon name="doc.badge.plus" size={13} />
-                  <span>{t('Choose PDF…')}</span>
-                </Button>
+              {intent.kind === 'empty' && !isEmptyLibrary && (
+                <>
+                  <span className="home-omnibar-divider" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="home-omnibar-inline-action"
+                    disabled={importing}
+                    onClick={() => void choosePDF()}
+                  >
+                    {t('Choose PDF…')}
+                  </button>
+                </>
               )}
               {intent.kind === 'arxiv' && (
                 <>
@@ -417,7 +462,7 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
                 </Button>
               )}
               {intent.kind === 'search' && onAskAgent && (
-                <Button small prominent={looksLikeAgentQuestion(intent.query)} disabled={importing} onClick={() => askAgent(intent.query)}>
+                <Button small prominent={!activeSearchItem} disabled={importing} onClick={() => askAgent(intent.query)}>
                   {t('Ask Agent')}
                 </Button>
               )}
@@ -440,59 +485,34 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
             </div>
           )}
 
-          {showSetupNotice && (
-            <div className="home-setup-notice home-surface">
-              <Icon name="translate" size={15} className="secondary home-setup-icon" />
-              <span className="home-setup-text">{t('When you are ready to translate, connect a model in Settings.')}</span>
-              <Button small onClick={openTranslationSetup}>{t('Set Up Translation…')}</Button>
-              <IconButton icon="xmark" size={13} label={t('Close')} onClick={dismissSetupNotice} />
-            </div>
-          )}
         </div>
 
         {intent.kind === 'search' && searchResults ? (
-          <section className="home-search-panel home-surface" aria-label={t('Find')}>
+          <section className="home-search-panel" aria-label={t('Find')}>
             {searchResults.isEmpty ? (
               <div className="home-search-empty secondary">{t('No matching papers or writings')}</div>
             ) : (
-              <div className="home-search-groups">
+              <div className="home-search-groups" id="home-search-results" role="listbox" aria-label={t('Find')}>
                 {searchResults.papers.length > 0 && (
-                  <div className="home-search-group">
-                    <div className="home-group-label">{t('Papers')}</div>
+                  <div className="home-search-group" role="group" aria-labelledby="home-results-papers">
+                    <div id="home-results-papers" className="home-group-label">{t('Papers')}</div>
                     <div className="home-list">
                       {searchResults.papers.map(renderSearchPaperRow)}
                     </div>
                   </div>
                 )}
                 {searchResults.writings.length > 0 && (
-                  <div className="home-search-group">
-                    <div className="home-group-label">{t('Writings')}</div>
+                  <div className="home-search-group" role="group" aria-labelledby="home-results-writings">
+                    <div id="home-results-writings" className="home-group-label">{t('Writings')}</div>
                     <div className="home-list">
-                      {searchResults.writings.map((writing) => renderWritingRow(writing, false))}
+                      {searchResults.writings.map((writing) => renderWritingRow(writing, true))}
                     </div>
                   </div>
                 )}
               </div>
             )}
           </section>
-        ) : isEmptyLibrary ? (
-          <section className="home-empty-library">
-            <h1 className="home-empty-headline">{t('Add Your First Paper')}</h1>
-            <p className="home-empty-text">
-              {t('Paste an arXiv link or web address above, drop a PDF anywhere, or start a new writing.')}
-            </p>
-            <div className="home-empty-actions">
-              <Button prominent large onClick={() => void choosePDF()}>
-                <Icon name="doc.badge.plus" size={14} />
-                <span>{t('Choose PDF…')}</span>
-              </Button>
-              <Button large onClick={() => void createWriting()}>
-                <Icon name="square.and.pencil" size={14} />
-                <span>{t('New Writing')}</span>
-              </Button>
-            </div>
-          </section>
-        ) : (
+        ) : !isEmptyLibrary ? (
           <div className="home-workspace-stack">
             {continueReading.length > 0 && (
               <section className="home-section home-hand-section" aria-label={t('Continue Reading')}>
@@ -516,25 +536,18 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
                       <div className="home-section-header">
                         <h2>{t('Recently Added')}</h2>
                       </div>
-                      <div className="home-list home-surface">
-                        {recentlyAdded.map(({ paper, sourceKind }) => {
-                          const authors = paper.authors.length > 0 ? displayAuthors(paper, t) : undefined
-                          return (
-                            <button
-                              key={paper.id}
-                              type="button"
-                              className="home-list-row"
-                              onClick={() => onSelectPaper(paper.id)}
-                            >
-                              <span className="home-item-title">{paper.title}</span>
-                              <span className="home-item-meta">
-                                {authors && <span className="truncate">{authors}</span>}
-                                <span className="spacer" />
-                                <span className="home-source-label">{sourceTitle(sourceKind)}</span>
-                              </span>
-                            </button>
-                          )
-                        })}
+                      <div className="home-list">
+                        {recentlyAdded.map(({ paper, sourceKind }) => (
+                          <button
+                            key={paper.id}
+                            type="button"
+                            className="home-list-row home-recent-paper-row"
+                            onClick={() => onSelectPaper(paper.id)}
+                          >
+                            <span className="home-recent-paper-title">{paper.title}</span>
+                            <span className="home-source-label">{sourceTitle(sourceKind)}</span>
+                          </button>
+                        ))}
                       </div>
                     </section>
                   ) : (
@@ -542,7 +555,7 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
                       <div className="home-section-header">
                         <h2>{t('Continue Reading')}</h2>
                       </div>
-                      <div className="home-empty-papers home-surface">
+                      <div className="home-empty-papers">
                         <p className="home-empty-text">
                           {t('Paste an arXiv link or web address above, drop a PDF anywhere, or start a new writing.')}
                         </p>
@@ -556,25 +569,7 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
                 </div>
 
                 <div className="home-column">
-                  <section className="home-section" aria-label={t('Writing')}>
-                    <div className="home-section-header">
-                      <h2>{t('Writing')}</h2>
-                      <span className="spacer" />
-                      <button type="button" className="home-header-action" onClick={() => void createWriting()}>
-                        <Icon name="square.and.pencil" size={13} />
-                        <span>{t('New Writing')}</span>
-                      </button>
-                    </div>
-                    {recentWritings.length > 0 ? (
-                      <div className="home-list home-surface">
-                        {recentWritings.map((writing) => renderWritingRow(writing, true))}
-                      </div>
-                    ) : (
-                      <button type="button" className="home-writing-empty home-surface" onClick={() => void createWriting()}>
-                        <span className="secondary">{t('No Writings Yet')}</span>
-                      </button>
-                    )}
-                  </section>
+                  {renderWritingSection()}
 
                   {openQuestion && questionPaper && (
                     <article
@@ -611,25 +606,7 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
             ) : openQuestion && questionPaper ? (
               <div className="home-workspace">
                 <div className="home-column">
-                  <section className="home-section" aria-label={t('Writing')}>
-                    <div className="home-section-header">
-                      <h2>{t('Writing')}</h2>
-                      <span className="spacer" />
-                      <button type="button" className="home-header-action" onClick={() => void createWriting()}>
-                        <Icon name="square.and.pencil" size={13} />
-                        <span>{t('New Writing')}</span>
-                      </button>
-                    </div>
-                    {recentWritings.length > 0 ? (
-                      <div className="home-list home-surface">
-                        {recentWritings.map((writing) => renderWritingRow(writing, true))}
-                      </div>
-                    ) : (
-                      <button type="button" className="home-writing-empty home-surface" onClick={() => void createWriting()}>
-                        <span className="secondary">{t('No Writings Yet')}</span>
-                      </button>
-                    )}
-                  </section>
+                  {renderWritingSection()}
                 </div>
 
                 <div className="home-column">
@@ -664,28 +641,10 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
                 </div>
               </div>
             ) : (
-              <section className="home-section" aria-label={t('Writing')}>
-                <div className="home-section-header">
-                  <h2>{t('Writing')}</h2>
-                  <span className="spacer" />
-                  <button type="button" className="home-header-action" onClick={() => void createWriting()}>
-                    <Icon name="square.and.pencil" size={13} />
-                    <span>{t('New Writing')}</span>
-                  </button>
-                </div>
-                {recentWritings.length > 0 ? (
-                  <div className="home-list home-surface">
-                    {recentWritings.map((writing) => renderWritingRow(writing, true))}
-                  </div>
-                ) : (
-                  <button type="button" className="home-writing-empty home-surface" onClick={() => void createWriting()}>
-                    <span className="secondary">{t('No Writings Yet')}</span>
-                  </button>
-                )}
-              </section>
+              renderWritingSection()
             )}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   )
@@ -880,6 +839,31 @@ function HomeReadingHand({
 
   const summary = statusSummary(selected, selectedPageCount)
   const canContinue = canContinueItemTranslation(selected, selectedPageCount)
+  const continueAction = canContinue && onContinueTranslation && (
+    <button type="button" className="home-hand-continue-btn" onClick={() => onContinueTranslation(selected.paper.id)}>
+      <Icon name="translate" size={12} />
+      <span>{t('Continue Translation')}</span>
+    </button>
+  )
+
+  if (items.length === 1) {
+    const pdf = selected.pdfAttachment
+    const thumbnail = pdf && thumbnails[`${pdf.id}:${selected.pageIndex}`]
+    return (
+      <div className="home-resume-single">
+        <button type="button" className="home-list-row home-resume-row" onClick={() => onOpenPaper(selected.paper.id)}>
+          <span className="home-resume-preview" aria-hidden="true">
+            {thumbnail ? <img src={thumbnail} alt="" /> : <Icon name="doc.text" size={19} />}
+          </span>
+          <span className="home-resume-info">
+            <span className="home-item-title">{selected.paper.title}</span>
+            <span className="home-item-meta tabular">{summary}</span>
+          </span>
+        </button>
+        {continueAction}
+      </div>
+    )
+  }
 
   return (
     <div className="home-hand-block">
@@ -955,16 +939,7 @@ function HomeReadingHand({
         <div className="home-hand-progress-stack">
           <div className="home-hand-progress-row">
             <HomePageStrip item={selected} pageCount={selectedPageCount} summary={summary} />
-            {canContinue && onContinueTranslation && (
-              <button
-                type="button"
-                className="home-hand-continue-btn"
-                onClick={() => onContinueTranslation(selected.paper.id)}
-              >
-                <Icon name="translate" size={12} />
-                <span>{t('Continue Translation')}</span>
-              </button>
-            )}
+            {continueAction}
           </div>
           <span className="home-hand-summary tabular">{summary}</span>
         </div>

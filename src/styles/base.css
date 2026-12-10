@@ -47,7 +47,16 @@
   --form-group-bg: rgba(0, 0, 0, 0.032);
 
   --toolbar-height: 52px;
-  --radius-control: 7px;
+  /*
+   * Surface corner radii, the same five as native ReadPaperRadius. Glyph-scale shapes
+   * (keycaps, progress ticks) and capsules (999px) keep their own values.
+   */
+  --radius-small: 6px;
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-panel: 14px;
+  /* Home cards and large floating cards; equal to the Home input capsule's curve. */
+  --radius-large: 22px;
   /* The native window's corner; inset surfaces subtract their inset to stay concentric. */
   --window-radius: 26px;
 
@@ -330,7 +339,7 @@ body.window-inactive .segment {
   display: inline-flex;
   padding: 2px;
   gap: 1px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--fill-strong);
   flex: none;
 }
@@ -338,7 +347,7 @@ body.window-inactive .segment {
 .native-segmented button {
   border: 0;
   background: transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   padding: 3px 12px;
   font-size: 13px;
   line-height: 16px;
@@ -420,7 +429,7 @@ body.window-inactive .segment {
   min-width: 22px;
   height: 22px;
   padding: 0 3px;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
 }
 
 /* MARK: Buttons */
@@ -500,6 +509,27 @@ body.window-inactive .segment {
   opacity: 0.45;
 }
 
+/* Touch screens (Windows and Linux tablets, touch laptops): taller pills, like the iPad app. */
+@media (pointer: coarse) {
+  .button {
+    min-height: 40px;
+    padding: 8px 16px;
+    font-size: 14px;
+  }
+
+  .button.small {
+    min-height: 36px;
+    padding: 6px 14px;
+    font-size: 13px;
+  }
+
+  .button.large {
+    min-height: 46px;
+    padding: 10px 20px;
+    font-size: 15px;
+  }
+}
+
 .link-button {
   border: 0;
   padding: 0;
@@ -524,7 +554,7 @@ body.window-inactive .segment {
   background: transparent;
   padding: 2px;
   color: inherit;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
 }
 
 .plain-icon:disabled {
@@ -601,7 +631,7 @@ body.window-inactive .segment {
 .stepper {
   display: inline-flex;
   flex-direction: column;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   overflow: hidden;
   background: var(--fill-strong);
   flex: none;
@@ -704,7 +734,7 @@ body.window-inactive .segment {
   margin: 0;
   padding: 14px 16px;
   border: 0.5px solid var(--separator-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--card-bg);
   color: var(--text);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
@@ -757,7 +787,7 @@ body.window-inactive .segment {
   padding: 3px 6px;
   font-size: 13px;
   line-height: 18px;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
   background: #fff;
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 0.5px 1px rgba(0, 0, 0, 0.06);
 }
@@ -789,7 +819,7 @@ textarea::placeholder {
 .sheet {
   max-height: calc(100vh - 80px);
   overflow: auto;
-  border-radius: 24px;
+  border-radius: var(--radius-large);
   background: #fff;
   box-shadow: 0 0 0 0.5px rgba(18, 19, 23, 0.1), 0 12px 36px rgba(18, 19, 23, 0.12);
   animation: sheet-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.1);
@@ -881,23 +911,32 @@ html[data-appearance="paper"] .sheet {
   to { transform: none; opacity: 1; }
 }
 
-.unavailable {
+/* The one empty or unavailable state (EmptyState in controls.tsx). */
+.empty-state {
+  flex: 1;
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 14px;
   padding: 32px;
   text-align: center;
 }
 
-.unavailable-icon {
-  color: var(--text-secondary);
-  margin-bottom: 4px;
+.empty-state.pane {
+  gap: 10px;
+  padding: 20px;
 }
 
-.unavailable h2 {
+.empty-state-icon {
+  display: inline-flex;
+  color: var(--text-tertiary);
+  margin-bottom: 2px;
+}
+
+.empty-state h2 {
   font-size: 24px;
   font-weight: 500;
   line-height: 1.18;
@@ -905,11 +944,34 @@ html[data-appearance="paper"] .sheet {
   color: var(--text);
 }
 
-.unavailable p {
+.empty-state.pane h2 {
+  font-size: 15px;
+  line-height: 1.3;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+}
+
+html[data-appearance="paper"] .empty-state h2 {
+  font-family: var(--font-serif);
+}
+
+.empty-state p {
+  max-width: 420px;
   font-size: 14px;
   line-height: 1.5;
   color: var(--text-secondary);
-  max-width: 460px;
+}
+
+.empty-state.pane p {
+  font-size: 13px;
+}
+
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 /* MARK: Markdown */
@@ -969,7 +1031,7 @@ html[data-appearance="paper"] .sheet {
 
 .markdown pre {
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: var(--fill);
   overflow: auto;
 }

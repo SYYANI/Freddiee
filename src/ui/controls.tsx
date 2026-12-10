@@ -177,13 +177,36 @@ export function Toast({ message }: { message: string }): JSX.Element {
   )
 }
 
-export function UnavailableView({ icon, title, description, children }: { icon: string; title: string; description?: string; children?: ReactNode }): JSX.Element {
+/**
+ * The one empty or unavailable state, like native `ReadPaperEmptyState`: an optional quiet icon,
+ * one medium-weight line, an optional helper sentence and a row of pill buttons. `page` is the
+ * large anchor for a whole page (Home's welcome, the reader); `pane` fits narrow columns
+ * (the library list, Inspector pages).
+ */
+export function EmptyState({ icon, iconLabel, title, description, prominence = 'page', className, children }: {
+  icon?: string
+  /** Read out instead of the title when the icon alone says what the state is. */
+  iconLabel?: string
+  title?: string
+  description?: string
+  prominence?: 'page' | 'pane'
+  className?: string
+  children?: ReactNode
+}): JSX.Element {
   return (
-    <div className="unavailable">
-      <Icon name={icon} size={40} weight={1.3} className="unavailable-icon" />
-      <h2>{title}</h2>
+    <div className={['empty-state', prominence, className ?? ''].filter(Boolean).join(' ')}>
+      {icon && (
+        <span className="empty-state-icon" role={iconLabel ? 'img' : undefined} aria-label={iconLabel}>
+          <Icon name={icon} size={prominence === 'page' ? 34 : 26} weight={1.3} />
+        </span>
+      )}
+      {title && <h2>{title}</h2>}
       {description && <p>{description}</p>}
-      {children}
+      {children && <div className="empty-state-actions">{children}</div>}
     </div>
   )
+}
+
+export function UnavailableView({ icon, title, description, children }: { icon: string; title: string; description?: string; children?: ReactNode }): JSX.Element {
+  return <EmptyState icon={icon} title={title} description={description}>{children}</EmptyState>
 }

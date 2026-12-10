@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
+import { createCanvas } from '@napi-rs/canvas'
 import type { TranslationEvent } from '../shared/types'
 import type { Translator } from '../shared/i18n'
 import { firstAttachment } from '../shared/library'
@@ -20,9 +21,44 @@ export * from './src'
 /** A vision model reasoning over several page images can think for minutes before answering. */
 const scannedPageTimeoutMs = 30 * 60_000
 
+/** Some compatible endpoints silently discard images. Verify the pixels reach the model. */
+export async function checkScannedPageModel(route: ResolvedRoute, signal: AbortSignal, t: Translator): Promise<void> {
+  signal.throwIfAborted()
+  const digits = String(randomInt(1000, 10000))
+  const canvas = createCanvas(240, 100)
+  const context = canvas.getContext('2d')
+  context.fillStyle = 'white'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.fillStyle = 'black'
+  context.font = 'bold 64px sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.fillText(digits, canvas.width / 2, canvas.height / 2)
+
+  const data = await canvas.encode('jpeg')
+  let answer: string
+  try {
+    const response = await complete(requestFor(route, [{ role: 'user', content: [
+      { type: 'text', text: 'Read the four digits in the image. Reply with the digits only.' },
+      { type: 'image', data, mediaType: 'image/jpeg' }
+    ] }], { signal, timeoutMs: 120_000, maxTokens: 2048 }))
+    answer = response.text
+  } catch (error) {
+    signal.throwIfAborted()
+    throw new Error(t('Could not check image input for “%@”. Check the provider connection and the Scanned Page Model in Settings > Reader. %@', route.modelName, error instanceof Error ? error.message : String(error)))
+  }
+  signal.throwIfAborted()
+  const numbers = answer.normalize('NFKC').match(/\d+/g)
+  if (!numbers || numbers.some((number) => number !== digits)) {
+    throw new Error(t('“%@” could not read the test image. In Settings > Reader, choose a Scanned Page Model that supports image input and try again.', route.modelName))
+  }
+}
+
 /** Sends RebuildPDFKit's requests through a resolved provider route; the key never leaves the main process. */
 export class FreddieRebuildModelClient implements RebuildModelClient {
-  constructor(private readonly route: ResolvedRoute, private readonly signal?: AbortSignal) {}
+  private imageCheck?: Promise<void>
+
+  constructor(private readonly route: ResolvedRoute, private readonly signal: AbortSignal, private readonly beforeImages?: () => Promise<void>) {}
 
   /** Endpoint, model and sampling settings; changing any of them re-requests cached pages. */
   get identity(): string {
@@ -39,6 +75,12 @@ export class FreddieRebuildModelClient implements RebuildModelClient {
   }
 
   async complete(request: RebuildCompletionRequest): Promise<RebuildCompletion> {
+    if (this.beforeImages && request.messages.some((message) => message.parts.some((part) => part.type === 'jpeg'))) {
+      // Checkpoint hits never call this client. Concurrent uncached pages share one check.
+      this.imageCheck ??= this.beforeImages()
+      await this.imageCheck
+    }
+    this.signal.throwIfAborted()
     const response = await complete(requestFor(this.route, request.messages.map(FreddieRebuildModelClient.message), {
       maxTokens: request.maxTokens, signal: this.signal, timeoutMs: scannedPageTimeoutMs
     }))
@@ -125,7 +167,9 @@ export async function runScannedTranslation(options: {
   emit: (event: TranslationEvent) => void
   t: Translator
 }): Promise<void> {
-  const { paperId, store, secrets, xelatexPath, signal, emit, t } = options
+  const { paperId, store, secrets, xelatexPath, emit, t } = options
+  const checkFailure = new AbortController()
+  const signal = AbortSignal.any([options.signal, checkFailure.signal])
   if (store.database.settings.targetLanguage !== 'zh-CN') throw new Error(t('Scanned PDF translation currently translates into Simplified Chinese only. Change the target language in Settings.'))
   const attachment = firstAttachment(store.attachments(paperId), 'pdf')
   if (!attachment) throw new Error(t('No PDF attachment is available for this paper.'))
@@ -155,7 +199,17 @@ export async function runScannedTranslation(options: {
   const pages = options.lastPage ? Array.from({ length: options.lastPage }, (_, index) => index + 1) : undefined
   const recognizer = new TesseractTextRecognizer({ dpi: 240 })
   const pipeline = new RebuildPipeline({
-    transcriber: new FreddieRebuildModelClient(transcriptionRoute, signal),
+    transcriber: new FreddieRebuildModelClient(transcriptionRoute, signal, async () => {
+      emit({ paperId, kind: 'scan', type: 'status', message: t('Checking image input for “%@”…', transcriptionRoute.modelName) })
+      try {
+        await checkScannedPageModel(transcriptionRoute, signal, t)
+        emit({ paperId, kind: 'scan', type: 'status', message: t(stageMessages.transcribing) })
+      } catch (error) {
+        // A failed check applies to the whole job, including concurrent pages and proofreads.
+        checkFailure.abort(error)
+        throw error
+      }
+    }),
     translator: new FreddieRebuildModelClient(translationRoute, signal),
     recognizer,
     compiler,
@@ -174,6 +228,7 @@ export async function runScannedTranslation(options: {
       })
     })
   } catch (error) {
+    signal.throwIfAborted()
     if (error instanceof RebuildError) throw localizedError(error, t)
     throw error
   } finally {

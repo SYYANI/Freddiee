@@ -157,27 +157,6 @@ html[data-appearance="paper"] .inspector-title {
   color: var(--text-secondary);
 }
 
-.inspector-empty,
-.writing-empty,
-.writing-placeholder {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 24px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  text-align: center;
-}
-
-.writing-placeholder-buttons {
-  display: flex;
-  gap: 8px;
-}
-
 /* MARK: Notes */
 
 .note-editor {
@@ -228,7 +207,7 @@ html[data-appearance="paper"] .inspector-title {
   max-height: 180px;
   overflow: auto;
   padding: 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--card-bg);
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
@@ -285,7 +264,7 @@ html[data-appearance="paper"] .inspector-title {
   border: 0;
   background: transparent;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .writing-switcher span {
@@ -392,7 +371,7 @@ html[data-appearance="paper"] .writing-editor .cm-scroller {
 .cm-inline-image img {
   max-width: 100%;
   max-height: 360px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1);
 }
 
@@ -454,7 +433,7 @@ html[data-platform="linux"] .writing-window-toolbar {
   gap: 8px;
   padding: 12px;
   min-width: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--text) 3.5%, transparent);
   color: var(--text);
   font-size: 13px;

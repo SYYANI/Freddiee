@@ -1064,6 +1064,7 @@
  "%lld steps": "%lld 步",
  "%lld words · %lld citations": "%1$lld 字 · %2$lld 处引用",
  "Agent": "Agent",
+ "Agent in a Separate Window": "在独立窗口中使用 Agent",
  "Ask Agent": "询问 Agent",
  "Ask Agent (⌘K)": "询问 Agent（⌘K）",
  "Ask Agent…": "询问 Agent…",

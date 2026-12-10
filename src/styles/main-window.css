@@ -93,11 +93,11 @@ html[data-platform="linux"] .main-window {
   align-items: center;
   gap: 14px;
   border: 0.5px solid rgba(0, 0, 0, 0.12);
-  border-radius: 22px;
+  border-radius: var(--radius-large);
   background: var(--glass-bg);
   backdrop-filter: blur(24px) saturate(1.7);
   -webkit-backdrop-filter: blur(24px) saturate(1.7);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12), 0 1px 6px rgba(0, 0, 0, 0.08), inset 0 0.5px rgba(255, 255, 255, 0.8);
+  box-shadow: inset 0 0.5px rgba(255, 255, 255, 0.8), var(--glass-shadow);
   opacity: 0;
   transform: scale(0.94);
   transition: opacity 110ms ease-in, transform 110ms ease-in;
@@ -114,7 +114,7 @@ html[data-platform="linux"] .main-window {
   height: 56px;
   display: grid;
   place-items: center;
-  border-radius: 15px;
+  border-radius: var(--radius-panel);
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
@@ -122,7 +122,7 @@ html[data-platform="linux"] .main-window {
 .pdf-drop-title {
   font-size: 18px;
   line-height: 1.25;
-  font-weight: 650;
+  font-weight: 500;
   letter-spacing: -0.015em;
   text-align: center;
 }
@@ -222,7 +222,7 @@ html[data-appearance="paper"] .sidebar {
   height: 34px;
   padding: 0 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
   font-size: 13px;
@@ -258,7 +258,7 @@ html[data-appearance="paper"] .sidebar {
   gap: 6px;
   height: 32px;
   padding: 0 8px 0 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
@@ -303,7 +303,7 @@ html[data-appearance="paper"] .sidebar {
 
 .paper-row {
   padding: 9px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   outline: none;
   transition: background-color 0.12s;
 }
@@ -366,33 +366,6 @@ html[data-appearance="paper"] .paper-title {
   font-size: 10px;
   line-height: 13px;
   color: var(--text-secondary);
-}
-
-.sidebar-empty {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.sidebar-no-matches {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 24px;
-  color: var(--text-secondary);
-}
-
-.sidebar-no-matches h3 {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
 }
 
 .filter-bar {
@@ -474,7 +447,7 @@ html[data-platform="linux"] .reader-toolbar {
 
 .window-title {
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 500;
   letter-spacing: -0.01em;
   white-space: nowrap;
   pointer-events: none;
@@ -549,7 +522,7 @@ html[data-platform="linux"] .reader-toolbar {
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 html[data-appearance="paper"] .pane-title {
@@ -634,7 +607,7 @@ html[data-appearance="paper"] .pane-title {
 
 .control-group {
   display: inline-flex;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   overflow: hidden;
   background: var(--fill-strong);
   flex: none;
@@ -664,7 +637,7 @@ html[data-appearance="paper"] .pane-title {
   height: 20px;
   padding: 0 5px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
   background: var(--fill-strong);
   font-size: 12px;
   font-weight: 600;
@@ -742,38 +715,6 @@ html[data-appearance="paper"] .pane-title {
   animation: rise-in 0.2s ease-out;
 }
 
-.empty-reader {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 32px;
-  text-align: center;
-}
-
-.empty-reader-text {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 360px;
-}
-
-.empty-reader h2 {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.empty-reader p {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.empty-reader .button {
-  margin-top: 4px;
-}
-
 /* MARK: Add paper sheet */
 
 .add-paper,
@@ -815,10 +756,10 @@ html[data-appearance="paper"] .pane-title {
 .add-paper-omnibar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 42px;
-  padding: 6px 12px 6px 14px;
-  border-radius: 999px;
+  gap: 8px;
+  min-height: 38px;
+  padding: 5px 10px 5px 12px;
+  border-radius: var(--radius-card);
   background: rgba(18, 19, 23, 0.035);
 }
 
@@ -869,7 +810,7 @@ html[data-appearance="paper"] .add-paper-omnibar {
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: rgba(18, 19, 23, 0.035);
 }
 

@@ -7,7 +7,7 @@ import type { WritingMetadata } from '../../shared/types'
 import { citedPaperIds, renameWriting, wordCount } from '../../shared/writing'
 import { useApp } from '../app/context'
 import { confirmDestructive, errorText, alertError, popupMenu } from '../app/native'
-import { Button, IconButton, PromptSheet } from '../ui/controls'
+import { EmptyState, Button, IconButton, PromptSheet } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 import { WritingEditor, type WritingEditorHandle } from './WritingEditor'
 import type { LearningEcho } from '../../shared/learning'
@@ -188,23 +188,18 @@ export function WritingPane({ presentation, onOpenCitation }: {
 
   if (presentation === 'inspector' && windowOpen) {
     return (
-      <div className="writing-placeholder">
-        <Icon name="square.and.pencil" size={32} weight={1.3} className="tertiary" />
-        <div className="writing-placeholder-buttons">
-          <Button prominent onClick={() => void window.freddie.writings.openWindow()}>{t('Show Window')}</Button>
-          <Button onClick={() => void window.freddie.writings.closeWindow()}>{t('Move Back Here')}</Button>
-        </div>
-      </div>
+      <EmptyState prominence="pane" icon="square.and.pencil" iconLabel={t('Writing in a Separate Window')}>
+        <Button prominent onClick={() => void window.freddie.writings.openWindow()}>{t('Show Window')}</Button>
+        <Button onClick={() => void window.freddie.writings.closeWindow()}>{t('Move Back Here')}</Button>
+      </EmptyState>
     )
   }
 
   if (!current) {
     return (
-      <div className="writing-empty">
-        <Icon name="square.and.pencil" size={32} weight={1.3} className="tertiary" />
-        <span>{t('No Writings Yet')}</span>
+      <EmptyState prominence="pane" icon="square.and.pencil" title={t('No Writings Yet')}>
         <Button prominent onClick={() => void createWriting()}>{t('New Writing')}</Button>
-      </div>
+      </EmptyState>
     )
   }
 
@@ -242,11 +237,7 @@ export function WritingPane({ presentation, onOpenCitation }: {
         </div>
       )}
       {loadError ? (
-        <div className="writing-empty">
-          <Icon name="exclamationmark.triangle" size={28} className="tertiary" />
-          <strong>{t('Writing Unavailable')}</strong>
-          <span className="secondary">{t('The writing’s file could not be read.')}</span>
-        </div>
+        <EmptyState prominence="pane" icon="exclamationmark.triangle" title={t('Writing Unavailable')} description={t('The writing’s file could not be read.')} />
       ) : text === null ? (
         <div className="writing-loading" />
       ) : (

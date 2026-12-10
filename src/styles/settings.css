@@ -50,7 +50,7 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .settings-window {
   min-width: 66px;
   padding: 6px 8px 5px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: transparent;
   color: rgba(0, 0, 0, 0.6);
   font-size: 11px;
@@ -135,7 +135,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 }
 
 .form-group {
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--form-group-bg);
   padding: 0 10px;
 }
@@ -229,7 +229,7 @@ html[data-appearance="paper"] .settings-tab.selected {
   max-width: 100%;
   padding: 2px 3px 2px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: transparent;
   font-size: 13px;
   text-align: left;
@@ -388,7 +388,7 @@ html[data-appearance="paper"] .settings-tab.selected {
   width: 310px;
   display: flex;
   flex-direction: column;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: rgba(255, 255, 255, 0.36);
   box-shadow: 0 0 0 0.5px var(--separator-strong);
   overflow: hidden;
@@ -408,7 +408,7 @@ html[data-appearance="paper"] .settings-tab.selected {
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.05);
   font-size: 10px;
-  font-weight: 650;
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
@@ -420,7 +420,7 @@ html[data-appearance="paper"] .settings-tab.selected {
 
 .entity-row {
   padding: 6px 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .entity-row.selected {
@@ -520,7 +520,7 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .about-window {
 .about-name {
   margin-top: 8px;
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .about-version {
@@ -547,7 +547,7 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .about-window {
 
 .about-credits h3 {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .about-credit-title {
@@ -561,4 +561,13 @@ html[data-platform="win32"]:not([data-appearance="paper"]) .about-window {
   gap: 2px;
   margin-top: 3px;
   color: var(--text-secondary);
+}
+
+/*
+ * Settings groups have card corners, like the native grouped Form; a capsule would be rounder
+ * than the group around it. Buttons here keep the black/light colors in the native form
+ * buttons' small rounded rectangle.
+ */
+.settings-window .button {
+  border-radius: var(--radius-small);
 }

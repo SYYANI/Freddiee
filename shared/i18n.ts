@@ -12,6 +12,11 @@ const extraZhHans: Record<string, string> = {
   'Document Translation Model': '文档翻译模型',
   'Page Transcription and Review Model': '页面转写与校对模型',
   'Use Document Translation Model': '使用文档翻译模型',
+  'Checking image input for “%@”…': '正在检测“%1$@”能否读取图像…',
+  'Could not check image input for “%@”. Check the provider connection and the Scanned Page Model in Settings > Reader. %@':
+    '无法验证“%1$@”的图像输入能力。请检查服务连接，并确认“设置 > 阅读器”中的扫描页模型支持图像输入。%2$@',
+  '“%@” could not read the test image. In Settings > Reader, choose a Scanned Page Model that supports image input and try again.':
+    '“%1$@”未能读出测试图中的数字。请在“设置 > 阅读器”中选择支持图像输入的扫描页模型后重试。',
   'Translating a scanned PDF sends each page image to this model, which must accept image input; the document translation model then translates the transcribed text.':
     '翻译扫描版 PDF 时，每页图像会发送给该模型（必须支持图像输入）转写与校对，再由文档翻译模型翻译转写后的文本。',
   'Lower concurrency if your provider reports rate limits.': '如果 Provider 提示触发速率限制，可调低并发数。',

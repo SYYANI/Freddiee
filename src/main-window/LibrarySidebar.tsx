@@ -12,7 +12,7 @@ import {
 } from '../../shared/library'
 import { useApp } from '../app/context'
 import { popupMenu } from '../app/native'
-import { Button } from '../ui/controls'
+import { Button, EmptyState } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 
 const paperDragType = 'application/x-freddie-paper'
@@ -117,13 +117,11 @@ export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, se
         </button>
       </div>
       {papers.length === 0 ? (
-        <div className="sidebar-empty">{t('No papers yet')}</div>
+        <EmptyState prominence="pane" title={t('No papers yet')} />
       ) : active && visibleCount === 0 ? (
-        <div className="sidebar-no-matches">
-          <Icon name="line.3.horizontal.decrease.circle" size={28} />
-          <h3>{t('No Matching Papers')}</h3>
+        <EmptyState prominence="pane" icon="line.3.horizontal.decrease.circle" title={t('No Matching Papers')}>
           <Button small onClick={() => onFilterChange({ criteria: [], itemTypes: [] })}>{t('Clear Filter')}</Button>
-        </div>
+        </EmptyState>
       ) : (
         <div className="sidebar-list" role="listbox" aria-label={t('Library')}>
           {hasFolders ? (
