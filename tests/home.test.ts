@@ -22,7 +22,6 @@ import {
   continueReadFraction,
   continueTranslatedFraction,
   hasUsableTranslationRoute,
-  homeDismissedSetupNoticeKey,
   homeHandLimit,
   homeResumeEntryLimit,
   initialPaperSelection,
@@ -59,12 +58,19 @@ vi.mock('../src/app/native', () => ({
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error))
 }))
 
-vi.mock('../src/readers/PdfView', () => ({ PdfView: () => createElement('div', { className: 'mock-pdf-view' }) }))
-vi.mock('../src/readers/DualPdfView', () => ({ DualPdfView: () => createElement('div', { className: 'mock-dual-pdf-view' }) }))
-vi.mock('../src/readers/HtmlView', () => ({ HtmlView: () => createElement('div', { className: 'mock-html-view' }) }))
+vi.mock('../src/readers/PdfView', async () => ({
+  PdfView: (await import('react')).forwardRef(() => createElement('div', { className: 'mock-pdf-view' }))
+}))
+vi.mock('../src/readers/DualPdfView', async () => ({
+  DualPdfView: (await import('react')).forwardRef(() => createElement('div', { className: 'mock-dual-pdf-view' }))
+}))
+vi.mock('../src/readers/HtmlView', async () => ({
+  HtmlView: (await import('react')).forwardRef(() => createElement('div', { className: 'mock-html-view' }))
+}))
 
 import { AddPaperSheet } from '../src/main-window/AddPaperSheet'
 import { HomePane } from '../src/main-window/HomePane'
+import { columnWidths } from '../src/main-window/columnWidths'
 import { MainWindow } from '../src/main-window/MainWindow'
 import { ReadingResumeStore } from '../src/main-window/readingResumeStore'
 
@@ -682,6 +688,8 @@ describe('HomePane and MainWindow integration', () => {
           cancel: vi.fn(async () => {})
         },
         translation: {
+          abstractContent: vi.fn(async () => ({ kind: 'hidden' })),
+          cancelAbstractContent: vi.fn(async () => {}),
           onEvent: vi.fn(() => () => {})
         },
         learning: {
@@ -741,7 +749,7 @@ describe('HomePane and MainWindow integration', () => {
     document.body.innerHTML = ''
   })
 
-  it('renders Continue Reading, Recently Added, Writing excerpt, Setup Notice, Open Question card, and omnibar intents', async () => {
+  it('renders Continue Reading, Recently Added, Writing excerpt, Open Question card, and omnibar intents', async () => {
     const selected: string[] = []
     const continued: string[] = []
     const citations: Array<[string, string | undefined]> = []
@@ -768,7 +776,7 @@ describe('HomePane and MainWindow integration', () => {
     expect(container.textContent).toContain('Continue Reading')
     expect(container.querySelectorAll('.home-hand-card')).toHaveLength(2)
     expect(container.querySelectorAll('.home-page-tick')).toHaveLength(15)
-    expect(container.textContent).toContain('Page 8 of 15 · 10 pages translated')
+    expect(container.textContent).toContain('Page 8 of 15 · 53% read · 10 pages translated')
     expect(container.textContent).toContain('Continue Translation')
     expect(container.textContent).toContain('Recently Added')
     expect(container.textContent).toContain('Web page')
@@ -801,13 +809,8 @@ describe('HomePane and MainWindow integration', () => {
     })
     expect(continued).toEqual([paperIds.one])
 
-    // Dismissing the translation setup notice persists to localStorage.
-    expect(container.querySelector('.home-setup-notice')).not.toBeNull()
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('.home-setup-notice .icon-button')!.click()
-    })
+    // Translation setup belongs to the reader, even for an unconfigured library.
     expect(container.querySelector('.home-setup-notice')).toBeNull()
-    expect(localStorage.getItem(homeDismissedSetupNoticeKey)).toBe('true')
 
     // Clicking a writing selects it and opens the Writing Window without opening a paper.
     await act(async () => {
@@ -856,6 +859,55 @@ describe('HomePane and MainWindow integration', () => {
     expect(selected).toEqual([paperIds.three])
   })
 
+  it('keeps at least 520px for reading even after restoring wide side panes', () => {
+    expect(columnWidths(1040, 340, 640, true, true)).toEqual({ sidebar: 240, inspector: 280 })
+    expect(columnWidths(1040, 260, 640, false, true).inspector).toBe(520)
+    expect(columnWidths(1600, 340, 640, true, true)).toEqual({ sidebar: 340, inspector: 640 })
+  })
+
+  it('keeps search selection across reading and only submits explicit agent requests', async () => {
+    const onAskAgent = vi.fn()
+    const onSelectPaper = vi.fn()
+    const session = { query: '', index: 0, scroll: 0 }
+    const render = () => createElement(HomePane, { session, onSelectPaper, onAskAgent, onOpenCitation: () => {} })
+    await act(async () => root.render(render()))
+    const field = () => container.querySelector<HTMLInputElement>('.home-omnibar-input')!
+    const press = async (key: string, metaKey = false) => act(async () => {
+      field().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key, metaKey }))
+    })
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'attention')
+      field().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.textContent).toContain('Cites “Attention Is All You Need”')
+    await press('ArrowDown')
+    expect(container.querySelector('.home-list-row[aria-selected=true]')?.textContent).toContain('Scaling Notes')
+    await act(async () => root.render(null))
+    await act(async () => root.render(render()))
+    expect(field().value).toBe('attention')
+    await press('Enter')
+    expect(window.freddie.writings.select).toHaveBeenCalledWith(writingIds.one)
+    await press('ArrowUp')
+    await press('Enter')
+    expect(onSelectPaper).toHaveBeenCalledWith(paperIds.one)
+    expect(onAskAgent).not.toHaveBeenCalled()
+    await press('Enter', true)
+    expect(onAskAgent).toHaveBeenCalledWith('attention', expect.objectContaining({ entryPoint: 'homeOmnibar' }))
+    expect(field().value).toBe('')
+  })
+
+  it('temporarily hides both side panes in bilingual PDF mode and respects manual overrides', async () => {
+    await act(async () => root.render(createElement(MainWindow)))
+    await act(async () => { openCitationListener?.({ id: 'dual', paperId: paperIds.one }) })
+    const main = container.querySelector('.main-window')!
+    expect(container.querySelector('.mock-dual-pdf-view')).not.toBeNull()
+    expect(main.classList.contains('sidebar-hidden')).toBe(true)
+    expect(main.classList.contains('inspector-hidden')).toBe(true)
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show Inspector"]')!.click())
+    expect(main.classList.contains('inspector-hidden')).toBe(false)
+    expect(window.freddie.settings.save).not.toHaveBeenCalled()
+  })
+
   it('opens on Home by default, hides Inspector without overwriting settings, preserves lastOpenedPaperId, and honors deep links', async () => {
     await act(async () => {
       root.render(createElement(MainWindow))
@@ -875,6 +927,22 @@ describe('HomePane and MainWindow integration', () => {
     })
     expect(window.freddie.library.selectPaper).toHaveBeenCalledWith(paperIds.two)
     expect(mainWindow.classList.contains('inspector-hidden')).toBe(false)
+
+    expect(mainWindow.classList.contains('sidebar-hidden')).toBe(true)
+    expect(container.querySelector('.setup-notice')).not.toBeNull()
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Focus Reading"]')!.click())
+    expect(mainWindow.classList.contains('inspector-hidden')).toBe(true)
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Exit Focus Reading"]')!.click())
+    expect(mainWindow.classList.contains('inspector-hidden')).toBe(false)
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show Sidebar"]')!.click())
+    const search = container.querySelector<HTMLInputElement>('.library-search input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'attention')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.querySelectorAll('.paper-row')).toHaveLength(1)
+    expect(container.querySelector('.paper-row')?.getAttribute('title')).toBe('Attention Is All You Need')
+    expect(container.querySelector('.mock-html-view')).not.toBeNull()
 
     // Returning to Home via Shift+Cmd+H hides Inspector again and does NOT overwrite lastOpenedPaperId with undefined.
     vi.mocked(window.freddie.library.selectPaper).mockClear()

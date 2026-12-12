@@ -1441,6 +1441,7 @@ function createMenu(): void {
       submenu: [
         { label: t('Go to Home'), accelerator: 'CmdOrCtrl+Shift+H', click: () => sendMenu('go-home') },
         { type: 'separator' },
+        { label: t('Focus Reading'), accelerator: 'CmdOrCtrl+Shift+F', click: () => sendMenu('toggle-focus') },
         { label: t('Show Inspector'), accelerator: 'CmdOrCtrl+Alt+I', click: () => sendMenu('toggle-inspector') },
         { label: t('Show Sidebar'), accelerator: 'CmdOrCtrl+Alt+S', click: () => sendMenu('toggle-sidebar') },
         { label: t('Open Research Agent'), accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenu('open-agent') },

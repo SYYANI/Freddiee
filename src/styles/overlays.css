@@ -154,6 +154,9 @@ html[data-effects="reduced"] .assistant-material {
 
 .assistant-actions {
   display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 4px;
   padding: 6px;
@@ -170,6 +173,19 @@ html[data-effects="reduced"] .assistant-material {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.assistant-actions .circle-button:has(span) {
+  width: auto;
+  gap: 4px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  font-size: var(--font-size-footnote);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .assistant-actions .circle-button { min-width: 44px; height: 44px; }
 }
 
 .circle-button:hover:not(:disabled) {

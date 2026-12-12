@@ -7,13 +7,14 @@ import { readingResumeStore } from './readingResumeStore'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ImportProgress, InspectorMode, NativeLibraryImportEvent, NativeLibraryImportResult, Note, NoteNavigationRequest, NoteSelectionContext, Paper } from '../../shared/types'
 import { emptyFilter, filterGrouping, groupLibrary, isFilterActive, matchesFilter, orderedPaperIds, resolveItemTypes, type LibraryFilter } from '../../shared/library'
-import { initialPaperSelection } from '../../shared/home'
+import { initialPaperSelection, paperSearchPredicate } from '../../shared/home'
 import { citationFromSelection, citationLabel, conceptMarkdown, escapeInlineMarkdown, inlineCitationMarkdown, parseCitation, quoteCitationMarkdown } from '../../shared/writing'
 import { normalizeArxivIdentifier, arxivQueryId } from '../../shared/identifiers'
 import { useApp } from '../app/context'
 import { alertError, confirmDestructive, errorText, messageBox } from '../app/native'
 import { Button, IconButton, PromptSheet, Sheet, ToolbarGroup } from '../ui/controls'
 import { Icon } from '../ui/Icon'
+import { columnWidths } from './columnWidths'
 import { LibrarySidebar } from './LibrarySidebar'
 import { ReaderPane } from './ReaderPane'
 import { Inspector } from './Inspector'
@@ -66,7 +67,18 @@ export function MainWindow(): JSX.Element {
   )
   const pendingCitation = useRef<NoteNavigationRequest | null>(null)
   const previousPaperIds = useRef<Set<string>>(new Set(papers.map((paper) => paper.id)))
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [libraryQuery, setLibraryQuery] = useState('')
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth)
+  const [bilingual, setBilingual] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [showSidebar, setShowSidebar] = useState(true)
+  const [sidebarOverride, setSidebarOverride] = useState<boolean>()
+  const [inspectorOverride, setInspectorOverride] = useState<boolean>()
+  useEffect(() => {
+    const resize = (): void => setWindowWidth(window.innerWidth)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
   const [sidebarWidth, setSidebarWidth] = useState(() => storedWidth('freddie.sidebarWidth', 260, 240, 340))
   const [inspectorWidth, setInspectorWidth] = useState(() => storedWidth('freddie.inspectorWidth', 340, 280, 640))
   const [adding, setAdding] = useState(false)
@@ -95,7 +107,22 @@ export function MainWindow(): JSX.Element {
   const selectedPaper: Paper | undefined = selectedId ? papers.find((paper) => paper.id === selectedId) : undefined
   const readingEchoes = useReadingEchoes(selectedPaper?.id)
   const echoes = useMemo(() => readingEchoes?.echoes ?? [], [readingEchoes])
-  const showingEchoes = Boolean(selectedPaper) && !settings.inspectorCollapsed && settings.inspectorMode === 'learning'
+  // Automatic changes never overwrite the user's normal column preferences.
+  const dual = Boolean(selectedPaper && bilingual)
+  const narrow = Boolean(selectedPaper && windowWidth < 1200)
+  useEffect(() => { setSidebarOverride(undefined) }, [dual, narrow, selectedId])
+  useEffect(() => { setInspectorOverride(undefined) }, [dual, selectedId])
+  useEffect(() => { if (!selectedPaper) setFocused(false) }, [selectedPaper])
+  const focusMode = Boolean(selectedPaper && focused)
+  const sidebarOpen = !focusMode && (sidebarOverride ?? (showSidebar && !dual && !narrow))
+  const inspectorOpen = Boolean(selectedPaper) && !focusMode && (inspectorOverride ?? (!dual && !settings.inspectorCollapsed))
+  const toggleSidebar = (): void => {
+    setFocused(false)
+    if (narrow || dual) setSidebarOverride(!sidebarOpen)
+    else setShowSidebar(!sidebarOpen)
+  }
+  const widths = columnWidths(windowWidth, sidebarWidth, inspectorWidth, sidebarOpen, inspectorOpen)
+  const showingEchoes = inspectorOpen && settings.inspectorMode === 'learning'
   useEffect(() => {
     if (showingEchoes && echoes.length) setAcknowledgedEchoes((seen) => new Set([...seen, ...echoes.map((echo) => echo.event.subject)]))
   }, [showingEchoes, echoes])
@@ -129,12 +156,14 @@ export function MainWindow(): JSX.Element {
 
 
   const visibleGrouping = useMemo(() => {
-    if (!isFilterActive(filter)) return grouping
+    if (!isFilterActive(filter) && !libraryQuery.trim()) return grouping
+    const matchesSearch = paperSearchPredicate(libraryQuery)
+    if (!isFilterActive(filter)) return filterGrouping(grouping, matchesSearch)
     const translated = new Set([...snapshot.htmlTranslatedPaperIds, ...snapshot.attachments.filter((item) => item.kind === 'translatedPDF').map((item) => item.paperId)])
     const noted = new Set(snapshot.notes.map((note) => note.paperId))
-    // The open paper stays listed even when it stops matching.
-    return filterGrouping(grouping, (paper) => paper.id === selectedPaper?.id || matchesFilter(paper, filter, { translatedPaperIds: translated, notedPaperIds: noted, itemTypes }))
-  }, [grouping, filter, snapshot.htmlTranslatedPaperIds, snapshot.attachments, snapshot.notes, itemTypes, selectedPaper?.id])
+    // Pin the open paper for status filters, but keep text searches exact.
+    return filterGrouping(grouping, (paper) => matchesSearch(paper) && (paper.id === selectedPaper?.id || matchesFilter(paper, filter, { translatedPaperIds: translated, notedPaperIds: noted, itemTypes })))
+  }, [grouping, filter, libraryQuery, snapshot.htmlTranslatedPaperIds, snapshot.attachments, snapshot.notes, itemTypes, selectedPaper?.id])
   const visibleIds = orderedPaperIds(visibleGrouping)
 
   const notes = useMemo(() => snapshot.notes.filter((note) => note.paperId === selectedPaper?.id), [snapshot.notes, selectedPaper?.id])
@@ -244,7 +273,11 @@ export function MainWindow(): JSX.Element {
 
   // MARK: Inspector
 
-  const setInspectorCollapsed = (collapsed: boolean): void => void window.freddie.settings.save({ inspectorCollapsed: collapsed })
+  const setInspectorCollapsed = (collapsed: boolean): void => {
+    setFocused(false)
+    if (dual) setInspectorOverride(!collapsed)
+    else if (settings.inspectorCollapsed !== collapsed) void window.freddie.settings.save({ inspectorCollapsed: collapsed })
+  }
   const setInspectorMode = (mode: InspectorMode): void => void window.freddie.settings.save({ inspectorMode: mode })
 
   const createNote = async (asSidenote: boolean): Promise<void> => {
@@ -254,7 +287,7 @@ export function MainWindow(): JSX.Element {
       setSidenoteFocusId(note.id)
       return
     }
-    if (settings.inspectorCollapsed) setInspectorCollapsed(false)
+    if (!inspectorOpen) setInspectorCollapsed(false)
     if (settings.inspectorMode !== 'paper') setInspectorMode('paper')
     setFocusedNoteId(note.id)
   }
@@ -281,7 +314,7 @@ export function MainWindow(): JSX.Element {
       return
     }
     setInspectorMode('writing')
-    if (settings.inspectorCollapsed) setInspectorCollapsed(false)
+    if (!inspectorOpen) setInspectorCollapsed(false)
   }
 
   const createWritingAbout = async (paper: Paper): Promise<void> => {
@@ -375,7 +408,7 @@ export function MainWindow(): JSX.Element {
       return
     }
     setInspectorMode('agent')
-    if (settings.inspectorCollapsed) setInspectorCollapsed(false)
+    if (!inspectorOpen) setInspectorCollapsed(false)
     await window.freddie.agent.focusComposer()
   }
 
@@ -394,7 +427,7 @@ export function MainWindow(): JSX.Element {
     await window.freddie.agent.collect(selection)
     if ((await window.freddie.agent.state()).windowOpen) return
     setInspectorMode('agent')
-    if (settings.inspectorCollapsed) setInspectorCollapsed(false)
+    if (!inspectorOpen) setInspectorCollapsed(false)
   }
 
   const askAgentAboutEchoes = (echoes: LearningEcho[]): void => {
@@ -503,11 +536,12 @@ export function MainWindow(): JSX.Element {
     if (action === 'new-folder' && papers.length) setFolderPrompt({ kind: 'create' })
     if (action === 'new-writing') void window.freddie.writings.create('', true)
     if (action === 'find') setFindToken((value) => value + 1)
-    if (action === 'toggle-inspector' && selectedPaper) setInspectorCollapsed(!settings.inspectorCollapsed)
-    if (action === 'toggle-sidebar') setSidebarOpen((value) => !value)
+    if (action === 'toggle-inspector' && selectedPaper) setInspectorCollapsed(inspectorOpen)
+    if (action === 'toggle-focus' && selectedPaper) setFocused((value) => !value)
+    if (action === 'toggle-sidebar') toggleSidebar()
     if (action === 'quote-in-writing' && selection) void quoteInWriting(selection, false)
     if (action === 'open-agent') void showAgentPane()
-  }), [papers.length, settings.inspectorCollapsed, selection, selectedPaper, snapshot.writings, select])
+  }), [papers.length, settings.inspectorCollapsed, inspectorOpen, sidebarOpen, dual, narrow, selection, selectedPaper, snapshot.writings, select])
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent): void => {
@@ -560,15 +594,15 @@ export function MainWindow(): JSX.Element {
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>, column: 'sidebar' | 'inspector'): void => {
     event.preventDefault()
     const startX = event.clientX
-    const initial = column === 'sidebar' ? sidebarWidth : inspectorWidth
+    const initial = column === 'sidebar' ? widths.sidebar : widths.inspector
     const move = (pointer: PointerEvent): void => {
       const delta = pointer.clientX - startX
       if (column === 'sidebar') {
-        const next = Math.min(340, Math.max(240, initial + delta))
+        const next = Math.max(240, Math.min(340, initial + delta, window.innerWidth - (inspectorOpen ? 800 : 520)))
         setSidebarWidth(next)
         storeWidth('freddie.sidebarWidth', next)
       } else {
-        const next = Math.min(640, Math.max(280, initial - delta, 0), window.innerWidth - (sidebarOpen ? sidebarWidth : 0) - 520)
+        const next = Math.min(640, Math.max(280, initial - delta, 0), window.innerWidth - (sidebarOpen ? widths.sidebar : 0) - 520)
         setInspectorWidth(Math.max(280, next))
         storeWidth('freddie.inspectorWidth', Math.max(280, next))
       }
@@ -583,10 +617,9 @@ export function MainWindow(): JSX.Element {
     window.addEventListener('pointerup', stop)
   }
 
-  const inspectorOpen = Boolean(selectedPaper) && !settings.inspectorCollapsed
   const style = {
-    '--sidebar-width': `${sidebarWidth}px`,
-    '--inspector-width': `${inspectorWidth}px`
+    '--sidebar-width': `${widths.sidebar}px`,
+    '--inspector-width': `${widths.inspector}px`
   } as CSSProperties
 
   return (
@@ -602,6 +635,8 @@ export function MainWindow(): JSX.Element {
       onDrop={(event) => void drop(event)}
     >
       <LibrarySidebar
+        query={libraryQuery}
+        onQuery={setLibraryQuery}
         grouping={visibleGrouping}
         itemTypes={itemTypes}
         filter={filter}
@@ -623,6 +658,9 @@ export function MainWindow(): JSX.Element {
           onSelectPaper={(paperId) => select(paperId)}
           attachments={attachments}
           notes={notes}
+          onBilingualChange={setBilingual}
+          focusMode={focusMode}
+          onToggleFocus={() => setFocused((value) => !value)}
           inspectorCollapsed={!inspectorOpen}
           onToggleInspector={() => setInspectorCollapsed(inspectorOpen)}
           selection={selection}
@@ -684,7 +722,7 @@ export function MainWindow(): JSX.Element {
         </ToolbarGroup>
         <ToolbarGroup>
           <IconButton icon="trash" label={t('Delete Paper')} size={18} disabled={!selectedPaper} onClick={() => selectedPaper && void deletePaper(selectedPaper)} />
-          <IconButton icon="sidebar.left" label={sidebarOpen ? t('Hide Sidebar') : t('Show Sidebar')} size={19} onClick={() => setSidebarOpen((value) => !value)} />
+          <IconButton icon="sidebar.left" label={sidebarOpen ? t('Hide Sidebar') : t('Show Sidebar')} size={19} onClick={toggleSidebar} />
           {window.freddie.platform !== 'darwin' && (
             <IconButton icon="gearshape" label={t('Settings')} size={18} onClick={() => void window.freddie.settings.openSettings()} />
           )}

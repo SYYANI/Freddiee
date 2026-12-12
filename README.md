@@ -18,6 +18,13 @@ Native Swift version: [SYYANI/Freddie](https://github.com/SYYANI/Freddie)
 - **Moving from the Mac app**: on macOS, *File → Import Library from Freddie for macOS…* copies papers, attachments, translations, notes, folders, item types, reading positions, and writings from the native app's library. The native library is opened read-only and not changed; API keys stay in the Keychain and must be entered again.
 - **Interface**: English and Simplified Chinese (the native string catalog is reused), Default and Paper Tone appearances, macOS vibrancy and Windows translucent window materials (Windows 10 1809+; Paper Tone stays opaque; Intel Macs and Reduce Transparency use opaque windows to keep scrolling smooth, and Intel Macs with a discrete GPU render on it).
 
+## Desktop reading shortcuts
+
+- On Home, use ↑ and ↓ to select a search result. Press Enter to open it or `Cmd/Ctrl+Enter` to ask the Research Agent. Returning Home restores the search.
+- Search the library from the sidebar while reading. The filter menu includes **Compact List**. Hover over a truncated paper title to read it in full.
+- Use `Cmd/Ctrl+Shift+F` to toggle **Focus Reading**. Narrow windows automatically hide the library when a paper opens. Bilingual reading starts with both side panes hidden. You can reopen either pane from the toolbar.
+- Select a passage and choose **Add to Context** to save it for your next Agent question. The Agent tab shows the number of collected passages.
+
 ## Screenshot
 
 <img width="1624" height="977" alt="Image" src="https://github.com/user-attachments/assets/7accab12-26e2-4916-a317-23b205a1d4f1" />

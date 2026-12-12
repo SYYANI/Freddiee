@@ -515,7 +515,7 @@ html[data-appearance="paper"] .home-hand-detail-title {
 }
 
 .home-page-tick.read {
-  fill: color-mix(in srgb, var(--accent) 42%, transparent);
+  fill: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .home-page-tick.unread {
@@ -583,10 +583,10 @@ html[data-appearance="paper"] .home-hand-detail-title {
 }
 
 .home-hand-summary {
-  font-size: var(--font-size-caption);
-  line-height: 1.3;
-  color: var(--text-tertiary);
-  white-space: nowrap;
+  font-size: var(--font-size-footnote);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -801,6 +801,26 @@ html[data-appearance="paper"] .home-question-text {
 
 /* MARK: Search results and empty state */
 
+.home-top:has(.home-empty-library) {
+  max-width: 460px;
+  gap: 16px;
+}
+
+.home-list-row[aria-selected="true"] {
+  padding-right: 68px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.home-open-hint {
+  position: absolute;
+  right: 12px;
+  align-self: flex-end;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: var(--font-size-footnote);
+  color: var(--text-secondary);
+}
+
 .home-search-panel {
   width: 100%;
   max-width: 580px;
@@ -831,7 +851,7 @@ html[data-appearance="paper"] .home-question-text {
 
 .home-empty-library.empty-state {
   height: auto;
-  padding: 56px 24px;
+  padding: 56px 24px 6px;
 }
 
 .home-empty-text {

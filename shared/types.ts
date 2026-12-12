@@ -480,6 +480,7 @@ export type MenuAction =
   | 'find'
   | 'toggle-inspector'
   | 'toggle-sidebar'
+  | 'toggle-focus'
   | 'delete-paper'
   | 'open-agent'
 

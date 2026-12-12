@@ -1133,5 +1133,15 @@
  "Untitled Paper": "未命名论文",
  "Ask Agent (Option-click to set the passage aside for your next question)": "询问 Agent（按住 Option 点按则先收集这段，留给下一个问题）",
  "Show Skipped (%lld/%lld)": "查看跳过的段落（%1$lld/%2$lld）",
- "Scroll to the next paragraph this translation skipped.": "滚动到这次翻译跳过的下一段。"
+ "Scroll to the next paragraph this translation skipped.": "滚动到这次翻译跳过的下一段。",
+ "Search Library": "搜索资料库",
+ "Compact List": "紧凑列表",
+ "Focus Reading": "专注阅读",
+ "Exit Focus Reading": "退出专注阅读",
+ "Open": "打开",
+ "Explain": "解释",
+ "Add to Context": "加入上下文",
+ "Paste a link, enter an arXiv ID, or drop a PDF anywhere.": "粘贴链接、输入 arXiv 编号，或把 PDF 拖到窗口中。",
+ "Paper link, web address or arXiv ID": "论文链接、网页地址或 arXiv 编号",
+ "Cites “%@”": "引用了《%1$@》"
 }

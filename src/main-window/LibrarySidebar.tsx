@@ -25,7 +25,9 @@ export interface SidebarActions {
   onDeleteFolder: (folderId: string, name: string) => void
 }
 
-export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, selectedPaper, visibleCount, actions }: {
+export function LibrarySidebar({ query, onQuery, grouping, itemTypes, filter, onFilterChange, selectedPaper, visibleCount, actions }: {
+  query: string
+  onQuery: (value: string) => void
   grouping: LibraryGrouping
   itemTypes: ItemTypeResolution
   filter: LibraryFilter
@@ -38,7 +40,18 @@ export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, se
   const papers = snapshot.papers
   const collapsed = useMemo(() => new Set(snapshot.settings.collapsedFolderIds), [snapshot.settings.collapsedFolderIds])
   const [dropTarget, setDropTarget] = useState<string | null>(null)
-  const active = isFilterActive(filter)
+  const [compact, setCompact] = useState(() => {
+    try { return localStorage.getItem('freddie.compactLibrary') === 'true' } catch { return false }
+  })
+  const toggleCompact = (): void => {
+    setCompact(!compact)
+    try { localStorage.setItem('freddie.compactLibrary', String(!compact)) } catch { /* Session only. */ }
+  }
+  const active = isFilterActive(filter) || Boolean(query.trim())
+  const clear = (): void => {
+    onQuery('')
+    onFilterChange({ criteria: [], itemTypes: [] })
+  }
   const hasFolders = grouping.folderSections.length > 0
   const folderChoices = grouping.folderSections.map((section) => ({ id: section.folder.id, name: section.folder.name }))
 
@@ -46,7 +59,7 @@ export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, se
   useEffect(() => {
     if (!selectedPaper) return
     const folderId = grouping.folderIdByPaperId.get(selectedPaper.id)
-    if (folderId && collapsed.has(folderId)) void window.freddie.folders.setCollapsed([...collapsed].filter((id) => id !== folderId))
+    if (!query.trim() && folderId && collapsed.has(folderId)) void window.freddie.folders.setCollapsed([...collapsed].filter((id) => id !== folderId))
     requestAnimationFrame(() => document.querySelector(`[data-paper-row="${selectedPaper.id}"]`)?.scrollIntoView({ block: 'nearest' }))
   }, [selectedPaper?.id])
 
@@ -103,7 +116,7 @@ export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, se
   const displayedSections = active ? grouping.folderSections.filter((section) => section.papers.length > 0) : grouping.folderSections
 
   return (
-    <aside className="sidebar" aria-label={t('Library')}>
+    <aside className={compact ? 'sidebar compact' : 'sidebar'} aria-label={t('Library')}>
       <div className="sidebar-toolbar drag-region" />
       <div className="sidebar-nav">
         <button
@@ -116,29 +129,48 @@ export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, se
           <span>{t('Home')}</span>
         </button>
       </div>
+      {papers.length > 0 && (
+        <label className="library-search field-well">
+          <Icon name="magnifyingglass" size={13} className="secondary" />
+          <input type="search" aria-label={t('Search Library')} placeholder={t('Search Library')} value={query}
+            onChange={(event) => onQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Escape') onQuery('')
+              if (event.key === 'Enter' || event.key === 'ArrowDown') {
+                const first = document.querySelector<HTMLElement>('[data-paper-row]')
+                if (first?.dataset.paperRow) {
+                  event.preventDefault()
+                  actions.onSelect(first.dataset.paperRow)
+                  first.focus()
+                }
+              }
+            }} />
+        </label>
+      )}
       {papers.length === 0 ? (
-        <EmptyState prominence="pane" title={t('No papers yet')} />
+        <div className="spacer" />
       ) : active && visibleCount === 0 ? (
         <EmptyState prominence="pane" icon="line.3.horizontal.decrease.circle" title={t('No Matching Papers')}>
-          <Button small onClick={() => onFilterChange({ criteria: [], itemTypes: [] })}>{t('Clear Filter')}</Button>
+          <Button small onClick={clear}>{t('Clear Filter')}</Button>
         </EmptyState>
       ) : (
         <div className="sidebar-list" role="listbox" aria-label={t('Library')}>
           {hasFolders ? (
             <>
               {displayedSections.map((section) => {
-                const isCollapsed = collapsed.has(section.folder.id)
+                const isCollapsed = !query.trim() && collapsed.has(section.folder.id)
                 return (
                   <section key={section.folder.id} className="sidebar-section">
                     <div
                       className={`section-header ${dropTarget === section.folder.id ? 'drop-target' : ''}`}
                       onContextMenu={(event) => void folderMenu(event, section.folder.id, section.folder.name)}
-                      onClick={() => toggleFolder(section.folder.id)}
+                      onClick={query.trim() ? undefined : () => toggleFolder(section.folder.id)}
                       {...dropProps(section.folder.id, section.folder.id)}
                     >
                       <span className="section-title">{section.folder.name}</span>
                       <span className="section-count">{section.papers.length}</span>
-                      <Icon name="chevron.down" size={11} weight={2.4} className={`section-chevron ${isCollapsed ? 'collapsed' : ''}`} />
+                      {!query.trim() && <Icon name="chevron.down" size={11} weight={2.4} className={`section-chevron ${isCollapsed ? 'collapsed' : ''}`} />}
                     </div>
                     {!isCollapsed && (section.papers.length === 0 ? <div className="section-empty">{t('No Papers')}</div> : rows(section.papers))}
                   </section>
@@ -158,13 +190,15 @@ export function LibrarySidebar({ grouping, itemTypes, filter, onFilterChange, se
         </div>
       )}
       {papers.length > 0 && (
-        <FilterBar filter={filter} onChange={onFilterChange} itemTypes={itemTypes} visibleCount={visibleCount} total={papers.length} />
+        <FilterBar compact={compact} onCompact={toggleCompact} filter={filter} onChange={onFilterChange} itemTypes={itemTypes} visibleCount={visibleCount} total={papers.length} />
       )}
     </aside>
   )
 }
 
-function FilterBar({ filter, onChange, itemTypes, visibleCount, total }: {
+function FilterBar({ compact, onCompact, filter, onChange, itemTypes, visibleCount, total }: {
+  compact: boolean
+  onCompact: () => void
   filter: LibraryFilter
   onChange: (filter: LibraryFilter) => void
   itemTypes: ItemTypeResolution
@@ -183,6 +217,8 @@ function FilterBar({ filter, onChange, itemTypes, visibleCount, total }: {
       { id: 'notes', title: t('Has Notes') }
     ]
     const choice = await popupMenu([
+      { id: 'compact', label: t('Compact List'), type: 'checkbox', checked: compact },
+      { type: 'separator' },
       ...criteria.map((criterion) => ({ id: `criterion:${criterion.id}`, label: criterion.title, type: 'checkbox' as const, checked: filter.criteria.includes(criterion.id) })),
       { type: 'separator' },
       { type: 'header', label: t('Item Type') },
@@ -190,6 +226,7 @@ function FilterBar({ filter, onChange, itemTypes, visibleCount, total }: {
       ...(active ? [{ type: 'separator' as const }, { id: 'clear', label: t('Clear Filter') }] : [])
     ], { x: anchor.getBoundingClientRect().left, y: anchor.getBoundingClientRect().top - 8 })
     if (!choice) return
+    if (choice === 'compact') return onCompact()
     if (choice === 'clear') return onChange({ criteria: [], itemTypes: [] })
     const [kind, value] = choice.split(':')
     if (kind === 'criterion') {
@@ -261,6 +298,7 @@ const PaperRow = memo(function PaperRow({ paper, selected, currentFolderId, fold
     <div
       role="option"
       aria-selected={selected}
+      title={paper.title}
       data-paper-row={paper.id}
       className={`paper-row ${selected ? 'selected' : ''}`}
       tabIndex={selected ? 0 : -1}

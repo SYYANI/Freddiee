@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import {
   buildContinueReading,
   buildRecentlyAdded,
@@ -30,7 +30,14 @@ import { ImportProgressView } from './AddPaperSheet'
 import { renderHomePdfThumbnail } from './homePdfThumbnail'
 import { readingResumeStore } from './readingResumeStore'
 
+export interface HomeSearchSession {
+  query: string
+  index: number
+  scroll: number
+}
+
 export interface HomePaneProps {
+  session?: HomeSearchSession
   onSelectPaper: (paperId: string) => void
   onContinueTranslation?: (paperId: string) => void
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
@@ -38,17 +45,18 @@ export interface HomePaneProps {
   onAskAgent?: (prompt: string, seed: AgentSeedContext) => void
 }
 
-export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation, onAskAgent }: HomePaneProps): JSX.Element {
+export function HomePane({ session, onSelectPaper, onContinueTranslation, onOpenCitation, onAskAgent }: HomePaneProps): JSX.Element {
   const { snapshot, t, language } = useApp()
   const [openedAt] = useState(() => {
     readingResumeStore.reload()
     return readingResumeStore.openedAt()
   })
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(session?.query ?? '')
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [includeHTML, setIncludeHTML] = useState(false)
   const [importState, setImportState] = useState<{ operationId: string; progress: ImportProgress; importing: boolean } | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
-  const [searchIndex, setSearchIndex] = useState(0)
+  const [searchIndex, setSearchIndex] = useState(session?.index ?? 0)
   const [excerpts, setExcerpts] = useState<Record<string, string | null>>({})
   const [openQuestion, setOpenQuestion] = useState<HomeOpenQuestion | null>(null)
   const activeOperationRef = useRef<string>()
@@ -147,6 +155,16 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
   const activeSearchIndex = Math.min(searchIndex, searchItems.length - 1)
   const activeSearchItem = searchItems[activeSearchIndex]
   const activeSearchId = activeSearchItem ? `home-result-${activeSearchItem.kind}-${activeSearchItem.id}` : undefined
+  useLayoutEffect(() => {
+    if (session?.query && scrollRef.current) scrollRef.current.scrollTop = session.scroll
+  }, [session])
+  useLayoutEffect(() => {
+    if (!session) return
+    session.query = intent.kind === 'search' ? input : ''
+    session.index = Math.max(0, activeSearchIndex)
+    if (!session.query) session.scroll = 0
+  }, [session, intent, input, activeSearchIndex])
+
   const isEmptyLibrary = snapshot.papers.length === 0 && snapshot.writings.length === 0
 
   const choosePDF = async (): Promise<void> => {
@@ -280,7 +298,10 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
       return
     }
     if (event.key !== 'Enter') return
-    if (intent.kind === 'arxiv') {
+    if (intent.kind === 'search' && (event.metaKey || event.ctrlKey) && onAskAgent) {
+      event.preventDefault()
+      askAgent(intent.query)
+    } else if (intent.kind === 'arxiv') {
       event.preventDefault()
       void submitArxiv(intent.queryId)
     } else if (intent.kind === 'webPage') {
@@ -313,13 +334,19 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
 
   const questionPaper = openQuestion ? snapshot.papers.find((paper) => paper.id === openQuestion.paperId) : undefined
 
-  const renderSearchPaperRow = (paper: Paper): JSX.Element => {
+  const openHint = <span className="home-open-hint" aria-hidden="true">{t('Open')} ↵</span>
+
+  const renderSearchPaperRow = (paper: Paper, index: number): JSX.Element => {
     const kind = inferPaperSourceKind(paper, snapshot.attachments)
     const authors = paper.authors.length > 0 ? displayAuthors(paper, t) : undefined
     return (
       <button key={paper.id} type="button" className="home-list-row" id={`home-result-paper-${paper.id}`}
         role="option" aria-selected={activeSearchItem?.kind === 'paper' && activeSearchItem.id === paper.id}
-        tabIndex={-1} onClick={() => onSelectPaper(paper.id)}>
+        tabIndex={-1} onClick={() => {
+          if (session) session.index = index
+          onSelectPaper(paper.id)
+        }}>
+        {activeSearchId === `home-result-paper-${paper.id}` && openHint}
         <span className="home-item-title">{paper.title}</span>
         <span className="home-item-meta">
           <span>{authors ? `${authors} · ${sourceTitle(kind)}` : sourceTitle(kind)}</span>
@@ -329,16 +356,18 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
   }
 
   const renderWritingRow = (writing: WritingMetadata, inSearch: boolean): JSX.Element => {
+    const match = inSearch ? searchResults?.matchedCitations.get(writing.id) : undefined
     const excerpt = !inSearch ? excerpts[`${writing.id}:${writing.modifiedAt}`] : null
     return (
       <button key={writing.id} type="button" className="home-list-row"
         id={inSearch ? `home-result-writing-${writing.id}` : undefined} role={inSearch ? 'option' : undefined}
         aria-selected={inSearch ? activeSearchItem?.kind === 'writing' && activeSearchItem.id === writing.id : undefined}
         tabIndex={inSearch ? -1 : undefined} onClick={() => void openWriting(writing.id)}>
+        {inSearch && activeSearchId === `home-result-writing-${writing.id}` && openHint}
         <span className="home-item-title">{writing.title || t('Untitled Writing')}</span>
         {excerpt && <span className="home-writing-excerpt">{excerpt}</span>}
         <span className="home-item-meta">
-          <span className="tabular">{writingMetaLabel(writing)}</span>
+          <span className="tabular">{match ? t('Cites “%@”', match) : writingMetaLabel(writing)}</span>
         </span>
       </button>
     )
@@ -365,21 +394,14 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
   )
 
   return (
-    <div className="home-scroll">
+    <div className="home-scroll" ref={scrollRef} onScroll={(event) => {
+      if (session?.query) session.scroll = event.currentTarget.scrollTop
+    }}>
       <div className="home-container">
         <div className="home-top">
           {isEmptyLibrary && intent.kind !== 'search' && (
             <EmptyState className="home-empty-library" title={t('Add Your First Paper')}
-              description={t('Paste a link below or drop a PDF anywhere.')}>
-              <Button large onClick={() => void createWriting()}>
-                <Icon name="square.and.pencil" size={14} />
-                <span>{t('New Writing')}</span>
-              </Button>
-              <Button prominent large disabled={importing} onClick={() => void choosePDF()}>
-                <Icon name="doc.badge.plus" size={14} />
-                <span>{t('Choose PDF…')}</span>
-              </Button>
-            </EmptyState>
+              description={t('Paste a link, enter an arXiv ID, or drop a PDF anywhere.')} />
           )}
           <div
             className="home-omnibar field-well"
@@ -403,8 +425,8 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
               aria-activedescendant={activeSearchId}
               aria-autocomplete="list"
               disabled={importing}
-              placeholder={t('Search papers and writings, or paste a link to add…')}
-              aria-label={t('Search papers and writings, or paste a link to add…')}
+              placeholder={isEmptyLibrary ? t('Paper link, web address or arXiv ID') : t('Search papers and writings, or paste a link to add…')}
+              aria-label={isEmptyLibrary ? t('Paper link, web address or arXiv ID') : t('Search papers and writings, or paste a link to add…')}
               onChange={(event) => {
                 setInput(event.target.value)
                 setSearchIndex(0)
@@ -463,11 +485,24 @@ export function HomePane({ onSelectPaper, onContinueTranslation, onOpenCitation,
               )}
               {intent.kind === 'search' && onAskAgent && (
                 <Button small prominent={!activeSearchItem} disabled={importing} onClick={() => askAgent(intent.query)}>
-                  {t('Ask Agent')}
+                  {t('Ask Agent')} <span aria-hidden="true">{window.freddie.platform === 'darwin' ? '⌘↵' : 'Ctrl+↵'}</span>
                 </Button>
               )}
             </div>
           </div>
+
+          {isEmptyLibrary && intent.kind === 'empty' && (
+            <div className="empty-state-actions">
+              <Button large onClick={() => void createWriting()}>
+                <Icon name="square.and.pencil" size={14} />
+                <span>{t('New Writing')}</span>
+              </Button>
+              <Button prominent large disabled={importing} onClick={() => void choosePDF()}>
+                <Icon name="doc.badge.plus" size={14} />
+                <span>{t('Choose PDF…')}</span>
+              </Button>
+            </div>
+          )}
 
           {importState && (
             <div className="home-import-status home-surface">
@@ -817,6 +852,7 @@ function HomeReadingHand({
 
     if (pageCount !== undefined && pageCount > 0) {
       parts.push(t('Page %1$lld of %2$lld', item.pageNumber, pageCount))
+      parts.push(t('%lld%% read', Math.round((continueReadFraction(item, pageCount) ?? 0) * 100)))
     } else {
       parts.push(continuePositionLabel(item))
     }

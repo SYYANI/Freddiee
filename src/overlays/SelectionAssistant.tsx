@@ -388,15 +388,17 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
         </div>
       ) : (
         <div className="assistant-actions assistant-material">
-          <CircleButton icon="sparkles" title={t('Explain Selected Text')} disabled={working} onClick={() => start('explain')} />
+          <CircleButton icon="sparkles" text={t('Explain')} title={t('Explain Selected Text')} disabled={working} onClick={() => start('explain')} />
           <CircleButton icon="bubble.left" title={t('Ask AI About Selected Text')} disabled={working} onClick={() => start('ask')} />
-          <CircleButton icon="translate" title={t('Translate Selected Text')} disabled={working} onClick={() => start('translate')} />
-          {onAskAgent && <CircleButton icon="sparkles.rectangle.stack"
+          <CircleButton icon="translate" text={t('Translate')} title={t('Translate Selected Text')} disabled={working} onClick={() => start('translate')} />
+          {onAskAgent && <CircleButton icon="sparkles.rectangle.stack" text={t('Ask Agent')}
             title={onCollectForAgent ? t('Ask Agent (Option-click to set the passage aside for your next question)') : t('Ask Agent')}
             onClick={(event) => {
               if (event.altKey && onCollectForAgent) onCollectForAgent(selection)
               else onAskAgent(selection)
             }} />}
+          {onCollectForAgent && <CircleButton icon="plus" text={t('Add to Context')} title={t('Add to Context')}
+            onClick={() => onCollectForAgent(selection)} />}
           {onQuoteInWriting && (
             <>
               <span className="assistant-divider" />
@@ -411,10 +413,11 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
   )
 }
 
-function CircleButton({ icon, title, disabled, onClick }: { icon: string; title: string; disabled?: boolean; onClick: (event: React.MouseEvent) => void }): JSX.Element {
+function CircleButton({ icon, text, title, disabled, onClick }: { icon: string; text?: string; title: string; disabled?: boolean; onClick: (event: React.MouseEvent) => void }): JSX.Element {
   return (
     <button type="button" className="circle-button" title={title} aria-label={title} disabled={disabled} onClick={onClick}>
       <Icon name={icon} size={16} weight={1.9} />
+      {text && <span>{text}</span>}
     </button>
   )
 }

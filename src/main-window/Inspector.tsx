@@ -31,6 +31,20 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
   onQuoteAgentCitation?: (citation: AgentCitation) => void
 }): JSX.Element {
   const { t, snapshot } = useApp()
+  const [collectedCount, setCollectedCount] = useState(0)
+  useEffect(() => {
+    const agent = window.freddie.agent
+    if (!agent?.onState) return
+    let awaitingInitial = true
+    const off = agent.onState((state) => {
+      awaitingInitial = false
+      setCollectedCount(state.pendingSeed?.collectedSelections?.length ?? 0)
+    })
+    void agent.state().then((state) => {
+      if (awaitingInitial) setCollectedCount(state.pendingSeed?.collectedSelections?.length ?? 0)
+    })
+    return () => { awaitingInitial = false; off() }
+  }, [])
   return (
     <aside className={`inspector appearance-${snapshot.settings.readerAppearance}`} aria-label={t('Inspector')}>
       {/* The fixed reader toolbar spans this strip and owns its drag region; a
@@ -39,7 +53,7 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
       {/* Native Freddie's macOS tab bar (df77441): flat titles between dividers, the selected
           one semibold and underlined; each reserves its semibold width so tabs stay put. */}
       <div className="inspector-tabs" role="tablist" aria-label={t('Inspector')}>
-        {([['paper', t('Paper')], ['writing', t('Writing')], ['learning', t('Echoes')], ['agent', t('Agent')]] as const).map(([value, title]) => {
+        {([['paper', t('Paper')], ['writing', t('Writing')], ['learning', t('Echoes')], ['agent', collectedCount ? `${t('Agent')} · ${collectedCount}` : t('Agent')]] as const).map(([value, title]) => {
           const badge = value === 'learning' && hasNewEchoes
           return <button key={value} type="button" role="tab" aria-selected={mode === value} className={mode === value ? 'selected' : ''}
             aria-label={badge ? `${title}, ${t('New echoes')}` : title} onClick={() => onMode(value)}>

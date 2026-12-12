@@ -150,6 +150,7 @@ export interface HomeRecentPaperItem {
 }
 
 export interface HomeSearchResults {
+  matchedCitations: Map<string, string>
   papers: Paper[]
   writings: WritingMetadata[]
   isEmpty: boolean
@@ -345,6 +346,23 @@ function normalizeSearchText(value: string): string {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').normalize('NFKC').toLowerCase()
 }
 
+export function paperSearchPredicate(query: string): (paper: Paper) => boolean {
+  const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean)
+  if (!tokens.length) return () => true
+  return (paper) => {
+    const versionedArxiv = paper.arxivId && paper.arxivVersion ? `${paper.arxivId}${paper.arxivVersion}` : ''
+    const haystack = normalizeSearchText([
+      paper.title,
+      paper.authors.join(' '),
+      paper.arxivId ?? '',
+      versionedArxiv,
+      paper.doi ?? '',
+      paper.tags.join(' ')
+    ].join(' '))
+    return tokens.every((token) => haystack.includes(token))
+  }
+}
+
 export function searchHome(
   query: string,
   papers: Paper[],
@@ -352,25 +370,15 @@ export function searchHome(
   options?: { paperLimit?: number; writingLimit?: number }
 ): HomeSearchResults {
   const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean)
-  if (tokens.length === 0) return { papers: [], writings: [], isEmpty: true }
+  const matchedCitations = new Map<string, string>()
+  if (tokens.length === 0) return { papers: [], writings: [], matchedCitations, isEmpty: true }
 
   const paperLimit = options?.paperLimit ?? 6
   const writingLimit = options?.writingLimit ?? 4
   const paperTitleByLowerId = new Map(papers.map((paper) => [paper.id.toLowerCase(), paper.title]))
 
   const matchedPapers = [...papers]
-    .filter((paper) => {
-      const versionedArxiv = paper.arxivId && paper.arxivVersion ? `${paper.arxivId}${paper.arxivVersion}` : ''
-      const haystack = normalizeSearchText([
-        paper.title,
-        paper.authors.join(' '),
-        paper.arxivId ?? '',
-        versionedArxiv,
-        paper.doi ?? '',
-        paper.tags.join(' ')
-      ].join(' '))
-      return tokens.every((token) => haystack.includes(token))
-    })
+    .filter(paperSearchPredicate(query))
     .sort((lhs, rhs) => rhs.modifiedAt.localeCompare(lhs.modifiedAt) || lhs.id.localeCompare(rhs.id))
     .slice(0, Math.max(0, paperLimit))
 
@@ -380,7 +388,12 @@ export function searchHome(
         .map((id) => paperTitleByLowerId.get(id.toLowerCase()) ?? '')
         .filter(Boolean)
       const haystack = normalizeSearchText([writing.title, ...citedTitles].join(' '))
-      return tokens.every((token) => haystack.includes(token))
+      if (!tokens.every((token) => haystack.includes(token))) return false
+      const title = normalizeSearchText(writing.title)
+      const missing = tokens.find((token) => !title.includes(token))
+      const citation = missing && citedTitles.find((name) => normalizeSearchText(name).includes(missing))
+      if (citation) matchedCitations.set(writing.id, citation)
+      return true
     })
     .sort((lhs, rhs) => rhs.modifiedAt.localeCompare(lhs.modifiedAt) || lhs.id.localeCompare(rhs.id))
     .slice(0, Math.max(0, writingLimit))
@@ -388,6 +401,7 @@ export function searchHome(
   return {
     papers: matchedPapers,
     writings: matchedWritings,
+    matchedCitations,
     isEmpty: matchedPapers.length === 0 && matchedWritings.length === 0
   }
 }

@@ -21,7 +21,7 @@ import { TranslationCapsule, type CapsulePhase } from '../overlays/TranslationCa
 import { SelectionAssistant, selectionIdentity } from '../overlays/SelectionAssistant'
 import { quickTranslationEligible } from '../overlays/quickTranslation'
 import { HtmlSidenotes } from './HtmlSidenotes'
-import { HomePane } from './HomePane'
+import { HomePane, type HomeSearchSession } from './HomePane'
 import type { AgentSeedContext, AgentSelectionSeed } from '../../shared/agent'
 import { selectionLaunch, selectionToCollect } from '../agent/seeds'
 import { skippedSegmentSelector, translationMenuEntries } from './translationMenu'
@@ -57,6 +57,9 @@ export interface ReaderPaneProps {
   onSelectPaper?: (paperId: string) => void
   attachments: Attachment[]
   notes: Note[]
+  onBilingualChange?: (active: boolean) => void
+  focusMode?: boolean
+  onToggleFocus?: () => void
   inspectorCollapsed: boolean
   onToggleInspector: () => void
   selection: NoteSelectionContext | null
@@ -102,6 +105,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const hasLatexSource = attachments.some((item) => item.kind === 'resource' && item.source === 'latexTrans')
   const readingState = snapshot.readingStates.find((state) => state.paperId === paper?.id)
 
+  const homeSearch = useRef<HomeSearchSession>({ query: '', index: 0, scroll: 0 })
   const [readerMode, setReaderMode] = useState<ReaderMode>('pdf')
   const [fan, setFan] = useState<{ id: string; rect: DOMRect }>()
   const closeFan = useCallback(() => setFan(undefined), [])
@@ -435,6 +439,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const primaryMode: 'html' | 'pdf' = readerMode === 'html' ? 'html' : 'pdf'
   const pdfDisplay: TranslationDisplayMode = (readerMode === 'html' ? lastPDFMode : readerMode) === 'bilingualPDF' ? 'bilingual' : (readerMode === 'html' ? lastPDFMode : readerMode) === 'translatedPDF' ? 'translated' : 'original'
   const displayChoice = readerMode === 'html' ? displayMode : pdfDisplay
+  // HTML defaults to bilingual even before a translation exists.
+  const bilingual = displayChoice === 'bilingual' && (readerMode !== 'html' || snapshot.htmlTranslatedPaperIds.includes(paper?.id ?? ''))
+  useLayoutEffect(() => {
+    if (!paper || restoredFor === paper.id) props.onBilingualChange?.(Boolean(paper && bilingual))
+  }, [paper?.id, restoredFor, bilingual, props.onBilingualChange])
 
   const setPrimaryMode = (value: 'html' | 'pdf'): void => {
     setReaderNavigation(null)
@@ -771,6 +780,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
     if (!paper) {
       return (
         <HomePane
+          session={homeSearch.current}
           onSelectPaper={props.onSelectPaper ?? (() => {})}
           onContinueTranslation={(paperId) => {
             setPendingContinuePaperId(paperId)
@@ -969,7 +979,9 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
                 <IconButton icon="square.and.arrow.up" size={18} label={exportingPDF ? t('Exporting PDF…') : t('Share Paper')} onClick={(event) => void showShareMenu(event.currentTarget)} />
               </ToolbarGroup>
             </div>
-            <ToolbarGroup className="reader-inspector-toggle circle">
+            <ToolbarGroup className="reader-inspector-toggle">
+              {props.onToggleFocus && <IconButton icon={props.focusMode ? 'exit-focus' : 'focus'} size={17} active={props.focusMode}
+                label={props.focusMode ? t('Exit Focus Reading') : t('Focus Reading')} onClick={props.onToggleFocus} />}
               <IconButton icon="sidebar.trailing" size={19} label={props.inspectorCollapsed ? t('Show Inspector') : t('Hide Inspector')} onClick={props.onToggleInspector} />
             </ToolbarGroup>
           </div>

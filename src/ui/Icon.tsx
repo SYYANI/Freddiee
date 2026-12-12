@@ -1,7 +1,7 @@
 import {
   ALargeSmall, AlignLeft, AppWindowMac, Book, BookOpen, BookText, Bookmark, Ellipsis, Lightbulb, MessageCircleQuestion, Pencil, Quote, Radio, SquareArrowOutUpRight, TextCursorInput, Check, ChevronDown, ChevronRight, ChevronUp, CircleArrowUp, CircleCheck, CircleEllipsis,
   CirclePlus, CircleStop, CircleX, Copy, Earth, Eraser, File, FileClock, FileDown, FilePlus, FileText, FileUp, Folder, FolderMinus, Highlighter, House,
-  Info, Languages, Link, ListTree, Pin, Minus, MessageCircle, MousePointer2, NotebookPen, PanelLeft, PanelRight, PencilLine, Plus, Redo2, RefreshCcw, RefreshCw,
+  Maximize, Minimize, Info, Languages, Link, ListTree, Pin, Minus, MessageCircle, MousePointer2, NotebookPen, PanelLeft, PanelRight, PencilLine, Plus, Redo2, RefreshCcw, RefreshCw,
   Reply, RotateCcw, ScanText, ScrollText, Search, Settings, Share, Sparkles, SquarePen, SquareStack, Star, StarOff, StickyNote,
   Strikethrough, TextQuote, Trash2, TriangleAlert, Underline, Undo2, X, type LucideIcon
 } from 'lucide-react'
@@ -9,6 +9,8 @@ import type { CSSProperties } from 'react'
 
 // SF Symbol names used by native Freddie, mapped to the closest line icons.
 const symbols: Record<string, LucideIcon> = {
+  'focus': Maximize,
+  'exit-focus': Minimize,
   'house': House,
   'plus': Plus,
   'info.circle': Info,
