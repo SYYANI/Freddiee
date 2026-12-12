@@ -393,7 +393,7 @@ html[data-effects="reduced"] .assistant-material {
   overflow-wrap: anywhere;
   box-sizing: border-box;
 }
-.appearance-paper .quick-translation { background: color-mix(in srgb, var(--card-bg) 90%, transparent); font-family: var(--serif-font, ui-serif, Georgia, serif); }
+.appearance-paper .quick-translation { background: color-mix(in srgb, var(--card-bg) 90%, transparent); }
 .quick-translation.error { color: var(--text-secondary); }
 .quick-translation-failure { display: flex; gap: 6px; align-items: flex-start; }
 .quick-translation-failure > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

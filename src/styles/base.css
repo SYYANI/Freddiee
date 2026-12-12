@@ -977,10 +977,6 @@ html[data-appearance="paper"] .sheet {
   color: var(--text-secondary);
 }
 
-html[data-appearance="paper"] .empty-state h2 {
-  font-family: var(--font-serif);
-}
-
 .empty-state p {
   max-width: 420px;
   font-size: var(--font-size-reading);

@@ -135,10 +135,6 @@ html[data-appearance="paper"] .pdf-drop-card {
   border-color: rgba(85, 75, 59, 0.16);
 }
 
-html[data-appearance="paper"] .pdf-drop-title {
-  font-family: var(--font-serif);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .pdf-drop-overlay,
   .pdf-drop-veil,
@@ -358,10 +354,6 @@ html[data-appearance="paper"] .sidebar {
   overflow-wrap: anywhere;
 }
 
-html[data-appearance="paper"] .paper-title {
-  font-family: var(--font-serif);
-}
-
 .paper-authors {
   display: flex;
   align-items: center;
@@ -546,11 +538,6 @@ html[data-platform="linux"] .reader-toolbar {
   text-overflow: ellipsis;
   font-size: var(--font-size-caption);
   font-weight: 500;
-}
-
-html[data-appearance="paper"] .pane-title {
-  font-family: var(--font-serif);
-  font-size: var(--font-size-footnote);
 }
 
 .reader-content {

@@ -346,10 +346,6 @@ html[data-appearance="paper"] .home-hand-card {
   overflow-wrap: anywhere;
 }
 
-html[data-appearance="paper"] .home-hand-card-title {
-  font-family: var(--font-serif);
-}
-
 .home-hand-card-preview {
   flex: 1 1 auto;
   min-height: 0;
@@ -462,10 +458,6 @@ html[data-appearance="paper"] .home-hand-card-thumb {
   overflow: hidden;
   overflow-wrap: anywhere;
   transition: color 0.12s ease;
-}
-
-html[data-appearance="paper"] .home-hand-detail-title {
-  font-family: var(--font-serif);
 }
 
 .home-hand-detail-authors {
@@ -705,13 +697,6 @@ html[data-appearance="paper"] .home-hand-detail-title {
   overflow-wrap: anywhere;
 }
 
-html[data-appearance="paper"] .home-bookmark-title,
-html[data-appearance="paper"] .home-item-title,
-html[data-appearance="paper"] .home-recent-paper-title,
-html[data-appearance="paper"] .home-writing-empty {
-  font-family: var(--font-serif);
-}
-
 .home-writing-excerpt {
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -773,10 +758,6 @@ html[data-appearance="paper"] .home-writing-empty {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-
-html[data-appearance="paper"] .home-question-text {
-  font-family: var(--font-serif);
 }
 
 .home-question-footer {

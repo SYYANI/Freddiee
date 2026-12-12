@@ -342,10 +342,6 @@
   letter-spacing: -0.02em;
 }
 
-html[data-appearance="paper"] .agent-empty-title {
-  font-family: var(--font-serif);
-}
-
 .agent-empty-subtitle {
   font-size: var(--font-size-body);
   line-height: 1.48;

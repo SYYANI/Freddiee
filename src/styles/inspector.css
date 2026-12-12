@@ -24,11 +24,6 @@
   background-image: var(--paper-grain);
 }
 
-html[data-appearance="paper"] .inspector,
-html[data-appearance="paper"] .inspector-title {
-  font-family: var(--font-serif);
-}
-
 .inspector-toolbar-spacer {
   flex: none;
   height: var(--toolbar-height);
@@ -296,10 +291,6 @@ html[data-appearance="paper"] .inspector-title {
   font-size: var(--font-size-reading);
   line-height: 1.6;
   padding: 14px 16px 40px;
-}
-
-html[data-appearance="paper"] .writing-editor .cm-scroller {
-  font-family: var(--font-serif);
 }
 
 .writing-editor .cm-content {

@@ -45,7 +45,7 @@ html, body { background: transparent !important; }
 body { color: #2b261f !important; }
 body.rp-readability-body { background: transparent !important; }
 body.rp-readability-body .rp-readability-shell, body.rp-readability-body .rp-readability-header, body.rp-readability-body .rp-readability-content { color: #2b261f !important; }
-body.rp-readability-body .rp-readability-title, body.rp-readability-body .rp-readability-content :is(h1, h2, h3, h4, h5, h6) { color: #211b14 !important; font-family: "New York", "Iowan Old Style", "Songti SC", "STSong", Georgia, serif !important; }
+body.rp-readability-body .rp-readability-title, body.rp-readability-body .rp-readability-content :is(h1, h2, h3, h4, h5, h6) { color: #211b14 !important; }
 body.rp-readability-body .rp-readability-byline, body.rp-readability-body .rp-readability-excerpt { color: #726752 !important; }
 body.rp-readability-body .rp-readability-content a, body:not(.rp-readability-body) a { color: #285f86 !important; }
 body.rp-readability-body .rp-translation-block, body:not(.rp-readability-body) .rp-translation-block { color: #24533d !important; }
