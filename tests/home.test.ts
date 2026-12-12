@@ -896,7 +896,7 @@ describe('HomePane and MainWindow integration', () => {
     expect(field().value).toBe('')
   })
 
-  it('hides the Inspector for bilingual papers and the library only when switching to bilingual', async () => {
+  it('hides the Inspector for bilingual papers and never the library', async () => {
     await act(async () => root.render(createElement(MainWindow)))
     await act(async () => { openCitationListener?.({ id: 'dual', paperId: paperIds.one }) })
     const main = container.querySelector('.main-window')!
@@ -910,17 +910,8 @@ describe('HomePane and MainWindow integration', () => {
 
     const display = (title: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent === title)!
     await act(async () => display('Original').click())
-    expect(main.classList.contains('sidebar-hidden')).toBe(false)
     await act(async () => display('Bilingual').click())
-    expect(main.classList.contains('sidebar-hidden')).toBe(true)
-    await act(async () => display('Original').click())
     expect(main.classList.contains('sidebar-hidden')).toBe(false)
-    // A library the reader closed stays closed when leaving bilingual.
-    await act(async () => display('Bilingual').click())
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show Sidebar"]')!.click())
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Hide Sidebar"]')!.click())
-    await act(async () => display('Original').click())
-    expect(main.classList.contains('sidebar-hidden')).toBe(true)
   })
 
   it('opens on Home by default, hides Inspector without overwriting settings, preserves lastOpenedPaperId, and honors deep links', async () => {

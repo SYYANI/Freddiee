@@ -72,7 +72,6 @@ export function MainWindow(): JSX.Element {
   const [bilingual, setBilingual] = useState(false)
   const [focused, setFocused] = useState(false)
   const [showSidebar, setShowSidebar] = useState(true)
-  const [sidebarHiddenForBilingual, setSidebarHiddenForBilingual] = useState(false)
   const [inspectorOverride, setInspectorOverride] = useState<boolean>()
   useEffect(() => {
     const resize = (): void => setWindowWidth(window.innerWidth)
@@ -109,30 +108,16 @@ export function MainWindow(): JSX.Element {
   const echoes = useMemo(() => readingEchoes?.echoes ?? [], [readingEchoes])
   // Automatic changes never overwrite the user's normal column preferences.
   const dual = Boolean(selectedPaper && bilingual)
-  useEffect(() => { setSidebarHiddenForBilingual(false) }, [selectedId])
   useEffect(() => { setInspectorOverride(undefined) }, [dual, selectedId])
   useEffect(() => { if (!selectedPaper) setFocused(false) }, [selectedPaper])
   const focusMode = Boolean(selectedPaper && focused)
-  // The library opens and closes when the reader toggles it, turns on focus reading, or switches
-  // the current paper to bilingual. Choosing a paper leaves it as it was, even in bilingual view.
+  // The library opens and closes only when the reader toggles it (or focus reading):
+  // choosing a paper or switching to bilingual leaves it as it was.
   const sidebarOpen = !focusMode && showSidebar
   const inspectorOpen = Boolean(selectedPaper) && !focusMode && (inspectorOverride ?? (!dual && !settings.inspectorCollapsed))
   const toggleSidebar = (): void => {
     setFocused(false)
     setShowSidebar(!sidebarOpen)
-    setSidebarHiddenForBilingual(false)
-  }
-  // Switching to bilingual makes room for the two columns; switching back reopens the
-  // library only if it was closed that way.
-  const updateSidebarForDisplayChoice = (twoColumns: boolean): void => {
-    if (twoColumns) {
-      if (!showSidebar) return
-      setShowSidebar(false)
-      setSidebarHiddenForBilingual(true)
-    } else if (sidebarHiddenForBilingual) {
-      setShowSidebar(true)
-      setSidebarHiddenForBilingual(false)
-    }
   }
   const widths = columnWidths(windowWidth, sidebarWidth, inspectorWidth, sidebarOpen, inspectorOpen)
   const showingEchoes = inspectorOpen && settings.inspectorMode === 'learning'
@@ -672,7 +657,6 @@ export function MainWindow(): JSX.Element {
           attachments={attachments}
           notes={notes}
           onBilingualChange={setBilingual}
-          onDisplayChoice={updateSidebarForDisplayChoice}
           focusMode={focusMode}
           onToggleFocus={() => setFocused((value) => !value)}
           inspectorCollapsed={!inspectorOpen}
