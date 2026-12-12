@@ -235,8 +235,10 @@ html[data-appearance="paper"] .sidebar {
   background: var(--fill);
 }
 
-.sidebar-home-row.selected {
-  background: var(--selection-gray);
+.sidebar-home-row.selected,
+.paper-row.selected {
+  /* One selection marker for Home and papers alike, as in the native sidebar. */
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 
 .sidebar-home-row:focus-visible {
@@ -314,11 +316,6 @@ html[data-appearance="paper"] .sidebar {
 
 .paper-row:hover {
   background: var(--fill);
-}
-
-.paper-row.selected {
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
-  box-shadow: inset 3px 0 var(--accent);
 }
 
 .paper-row:focus-visible {

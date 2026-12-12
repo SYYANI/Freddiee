@@ -58,6 +58,8 @@ export interface ReaderPaneProps {
   attachments: Attachment[]
   notes: Note[]
   onBilingualChange?: (active: boolean) => void
+  /** The reader picked Original / Bilingual / Translated in the toolbar; `bilingual` is whether two columns now show. Not called when a paper's saved mode is restored or a translation switches the view. */
+  onDisplayChoice?: (bilingual: boolean) => void
   focusMode?: boolean
   onToggleFocus?: () => void
   inspectorCollapsed: boolean
@@ -459,6 +461,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   const setDisplayChoice = (value: TranslationDisplayMode): void => {
     setReaderNavigation(null)
+    props.onDisplayChoice?.(value === 'bilingual' && (readerMode !== 'html' || snapshot.htmlTranslatedPaperIds.includes(paper?.id ?? '')))
     if (readerMode === 'html') {
       setDisplayMode(value)
       return

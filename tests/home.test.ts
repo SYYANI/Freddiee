@@ -896,16 +896,31 @@ describe('HomePane and MainWindow integration', () => {
     expect(field().value).toBe('')
   })
 
-  it('temporarily hides both side panes in bilingual PDF mode and respects manual overrides', async () => {
+  it('hides the Inspector for bilingual papers and the library only when switching to bilingual', async () => {
     await act(async () => root.render(createElement(MainWindow)))
     await act(async () => { openCitationListener?.({ id: 'dual', paperId: paperIds.one }) })
     const main = container.querySelector('.main-window')!
     expect(container.querySelector('.mock-dual-pdf-view')).not.toBeNull()
-    expect(main.classList.contains('sidebar-hidden')).toBe(true)
+    // Opening a paper that is already bilingual leaves the library open.
+    expect(main.classList.contains('sidebar-hidden')).toBe(false)
     expect(main.classList.contains('inspector-hidden')).toBe(true)
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show Inspector"]')!.click())
     expect(main.classList.contains('inspector-hidden')).toBe(false)
     expect(window.freddie.settings.save).not.toHaveBeenCalled()
+
+    const display = (title: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent === title)!
+    await act(async () => display('Original').click())
+    expect(main.classList.contains('sidebar-hidden')).toBe(false)
+    await act(async () => display('Bilingual').click())
+    expect(main.classList.contains('sidebar-hidden')).toBe(true)
+    await act(async () => display('Original').click())
+    expect(main.classList.contains('sidebar-hidden')).toBe(false)
+    // A library the reader closed stays closed when leaving bilingual.
+    await act(async () => display('Bilingual').click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show Sidebar"]')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Hide Sidebar"]')!.click())
+    await act(async () => display('Original').click())
+    expect(main.classList.contains('sidebar-hidden')).toBe(true)
   })
 
   it('opens on Home by default, hides Inspector without overwriting settings, preserves lastOpenedPaperId, and honors deep links', async () => {
@@ -928,13 +943,13 @@ describe('HomePane and MainWindow integration', () => {
     expect(window.freddie.library.selectPaper).toHaveBeenCalledWith(paperIds.two)
     expect(mainWindow.classList.contains('inspector-hidden')).toBe(false)
 
-    expect(mainWindow.classList.contains('sidebar-hidden')).toBe(true)
+    // Opening a paper never closes the library, even on a narrow window.
+    expect(mainWindow.classList.contains('sidebar-hidden')).toBe(false)
     expect(container.querySelector('.setup-notice')).not.toBeNull()
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Focus Reading"]')!.click())
     expect(mainWindow.classList.contains('inspector-hidden')).toBe(true)
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Exit Focus Reading"]')!.click())
     expect(mainWindow.classList.contains('inspector-hidden')).toBe(false)
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show Sidebar"]')!.click())
     const search = container.querySelector<HTMLInputElement>('.library-search input')!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'attention')
