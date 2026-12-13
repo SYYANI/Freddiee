@@ -19,6 +19,53 @@ afterEach(async () => {
 const timestamp = '2026-01-01T00:00:00.000Z'
 
 describe('FreddieStore', () => {
+  it('coalesces local selection without broadcasting library changes or dirtying sync', async () => {
+    const root = await temporaryRoot()
+    const store = new FreddieStore(root)
+    await store.initialize()
+    const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+    for (const id of ids) {
+      await store.addPaper({ id, title: 'A', abstract: '', authors: [], categories: [], tags: [], isFavorite: false, createdAt: timestamp, modifiedAt: timestamp }, [])
+    }
+    const before = store.generation
+    let broadcasts = 0
+    store.onChange(() => { broadcasts++ })
+    for (const id of ids) store.selectPaper(id)
+    expect(store.database.settings.lastOpenedPaperId).toBe(ids[1])
+    await store.flushSelection()
+    expect(store.generation).toBe(before)
+    expect(broadcasts).toBe(0)
+    const reopened = new FreddieStore(root)
+    await reopened.initialize()
+    expect(reopened.database.settings.lastOpenedPaperId).toBe(ids[1])
+    const state = { paperId: ids[1], readerMode: 'html' as const, pageIndex: 0, scrollRatio: 0.125, zoomScale: 1 }
+    await store.saveReadingState(state)
+    await store.saveReadingState({ ...state, scrollRatio: 0.1251 })
+    expect(store.generation).toBe(before + 1)
+    expect(broadcasts).toBe(0)
+  })
+
+  it('ignores a selection of a missing paper and persists a selection made during a batch on quit', async () => {
+    const root = await temporaryRoot()
+    const store = new FreddieStore(root)
+    await store.initialize()
+    const id = '33333333-3333-4333-8333-333333333333'
+    await store.addPaper({ id, title: 'A', abstract: '', authors: [], categories: [], tags: [], isFavorite: false, createdAt: timestamp, modifiedAt: timestamp }, [])
+    expect(() => store.selectPaper('44444444-4444-4444-8444-444444444444')).not.toThrow()
+    expect(store.database.settings.lastOpenedPaperId).toBeUndefined()
+
+    let finishBatch!: () => void
+    const batch = store.batch(() => new Promise<void>((resolve) => { finishBatch = resolve }))
+    store.selectPaper(id)
+    // Quitting while the batch is open: only the selection reaches the disk.
+    await store.flushSelection()
+    const reopened = new FreddieStore(root)
+    await reopened.initialize()
+    expect(reopened.database.settings.lastOpenedPaperId).toBe(id)
+    finishBatch()
+    await batch
+  })
+
   it('seeds the built-in providers and writes library.json atomically', async () => {
     const root = await temporaryRoot()
     const store = new FreddieStore(root)

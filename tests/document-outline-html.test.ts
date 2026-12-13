@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HtmlView } from '../src/readers/HtmlView'
+import { invalidateHtmlSource } from '../src/readers/htmlSource'
 import { htmlOutlineHeadings, observeHtmlOutline, visibleHeadingTarget } from '../src/readers/htmlOutline'
 import { elementPath, resolveElementPath } from '../src/readers/htmlAnchors'
 import { outlineAncestors, visibleOutlineEntries, type DocumentOutlineEntry } from '../shared/outline'
@@ -111,5 +115,64 @@ describe('HTML document outline', () => {
     expect(visibleOutlineEntries(entries, new Set(), '方法').map((entry) => entry.id)).toEqual(['2'])
     expect(visibleOutlineEntries(entries, new Set(), 'setup').map((entry) => entry.id)).toEqual(['3'])
     expect(outlineAncestors(entries, '3')).toEqual(['2', '1'])
+  })
+
+  it('calls the latest onScrollRatio callback after re-renders without reloading the iframe', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    Object.defineProperty(window, 'freddie', {
+      configurable: true,
+      value: {
+        library: { readHTML: vi.fn(async () => '<html><body><p>Body</p></body></html>') },
+        shell: { paperBaseURL: () => 'freddie://paper/' }
+      }
+    })
+    invalidateHtmlSource('paper-scroll')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const first = vi.fn()
+    const second = vi.fn()
+    const baseProps = {
+      paperId: 'paper-scroll',
+      attachmentId: 'html-1',
+      reloadToken: 0,
+      displayMode: 'original' as const,
+      appearance: 'default' as const,
+      fontSize: 16,
+      initialScrollRatio: 0,
+      segmentUpdate: null,
+      find: null,
+      navigation: null,
+      sidenotes: [],
+      renderSidenotes: () => null,
+      regionEditing: false,
+      onRegionEditingExit: () => {},
+      regionCommand: null,
+      onRegionState: () => {},
+      onLinkActivated: () => {}
+    }
+    try {
+      await act(async () => { root.render(createElement(HtmlView, { ...baseProps, onScrollRatio: first })) })
+      const frame = host.querySelector('iframe')!
+      await vi.waitFor(() => expect(frame.getAttribute('srcdoc')).toContain('Body'))
+      const frameDoc = frame.contentDocument!
+      const frameWin = frame.contentWindow!
+      frameDoc.open()
+      frameDoc.write('<html><body><p>Body</p></body></html>')
+      frameDoc.close()
+      Object.defineProperty(frameDoc.documentElement, 'scrollHeight', { configurable: true, value: 1000 })
+      Object.defineProperty(frameDoc.documentElement, 'clientHeight', { configurable: true, value: 200 })
+      await act(async () => { frame.dispatchEvent(new Event('load')) })
+      await act(async () => { root.render(createElement(HtmlView, { ...baseProps, onScrollRatio: second })) })
+      first.mockClear()
+      frameDoc.documentElement.scrollTop = 400
+      await act(async () => { frameWin.dispatchEvent(new Event('scroll')) })
+      expect(first).not.toHaveBeenCalled()
+      expect(second).toHaveBeenCalledWith(0.5)
+    } finally {
+      await act(async () => { root.unmount() })
+      host.remove()
+      invalidateHtmlSource('paper-scroll')
+    }
   })
 })

@@ -7,7 +7,7 @@ import { HtmlView } from '../src/readers/HtmlView'
 import { useDocumentOutline } from '../src/readers/useDocumentOutline'
 import type { DocumentOutlineCache } from '../shared/outline'
 
-vi.mock('../src/app/context', () => ({ useApp: () => ({ t: (key: string) => key }) }))
+vi.mock('../src/app/context', () => ({ useApp: () => ({ t: (key: string) => key }), useLanguage: () => ({ t: (key: string) => key, language: 'en' }) }))
 const box = vi.hoisted(() => ({ messageBox: vi.fn(async () => 0) }))
 vi.mock('../src/app/native', () => ({ messageBox: box.messageBox, errorText: (error: unknown) => String(error) }))
 let root: Root

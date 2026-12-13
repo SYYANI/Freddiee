@@ -1,10 +1,11 @@
+import { invalidateHtmlSource } from '../readers/htmlSource'
 import type { LearningEcho, LearningEvent } from '../../shared/learning'
 import { EchoFan } from '../learning/Echoes'
 import { OpenQuestionNotice, useOpenQuestions } from '../learning/OpenQuestionNotice'
 import { selectionAnchorStore } from '../learning/stores'
 import { groupEchoesByBlock, type EchoMark, type ReadingFocus } from '../readers/readingFocus'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Attachment, AssistantHistoryAnchor, AssistantSource, Note, NoteNavigationRequest, NoteSelectionContext, Paper, ReaderMode, TranslationDisplayMode, TranslationEvent } from '../../shared/types'
+import type { Attachment, AssistantHistoryAnchor, AssistantSource, Note, NoteNavigationRequest, NoteSelectionContext, Paper, ReaderMode, ReadingState, TranslationDisplayMode, TranslationEvent } from '../../shared/types'
 import { firstAttachment, isCompleteTranslation, isPartialTranslation, latestAttachment, resolvedReaderMode } from '../../shared/library'
 import { sourceMetadata } from '../../shared/digest'
 import { useApp } from '../app/context'
@@ -103,7 +104,28 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const showsScanTranscription = Boolean(paper && scanTranscription && settings.scannedTranscriptionPaperIds.includes(paper.id))
   const sourcePDF = showsScanTranscription ? scanTranscription : pdf
   const hasLatexSource = attachments.some((item) => item.kind === 'resource' && item.source === 'latexTrans')
-  const readingState = snapshot.readingStates.find((state) => state.paperId === paper?.id)
+  // Position saves intentionally don't broadcast a fresh library. A rapid return
+  // must see even an in-flight save, while a later snapshot or sync takes precedence.
+  const positions = useRef(new Map<string, ReadingState>())
+  const htmlPositions = useRef(new Map<string, number>())
+  const savedPositions = useMemo(() => new Map(snapshot.readingStates.map((state) => [state.paperId, state])), [snapshot.readingStates])
+  const readingState = paper && (positions.current.get(paper.id) ?? savedPositions.get(paper.id))
+  const htmlRatio = readingState?.readerMode === 'html' ? readingState.scrollRatio : htmlPositions.current.get(paper?.id ?? '') ?? 0
+  useLayoutEffect(() => {
+    for (const [id, local] of positions.current) {
+      const saved = savedPositions.get(id)
+      if (saved && saved.modifiedAt >= local.modifiedAt) positions.current.delete(id)
+    }
+  }, [savedPositions])
+  const homePositions = useMemo(() => {
+    if (paper || !positions.current.size) return undefined
+    const fresh = new Map<string, ReadingState>()
+    for (const [id, local] of positions.current) {
+      const saved = savedPositions.get(id)
+      if (!saved || saved.modifiedAt < local.modifiedAt) fresh.set(id, local)
+    }
+    return fresh.size ? fresh : undefined
+  }, [paper, savedPositions])
 
   const homeSearch = useRef<HomeSearchSession>({ query: '', index: 0, scroll: 0 })
   const [readerMode, setReaderMode] = useState<ReaderMode>('pdf')
@@ -129,12 +151,20 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [pageIndex, setPageIndex] = useState(0)
   const [restoredFor, setRestoredFor] = useState<string>()
   const [htmlReload, setHtmlReload] = useState(0)
-  const [pdfReload, setPdfReload] = useState(0)
+  const [revisions, setRevisions] = useState(() => new Map<string, number>())
+  const pdfReload = revisions.get(paper?.id ?? '') ?? 0
+  const translationReload = revisions.get('translation-' + paper?.id) ?? 0
+  const pdfURL = (attachment: Attachment): string => {
+    const translationVersion = attachment.kind === 'translatedPDF' || attachment.source === 'scanRebuild' ? `-${translationReload}` : ''
+    return `${window.freddie.shell.assetURL(attachment.paperId, attachment.id)}?v=${encodeURIComponent(attachment.createdAt)}-${pdfReload}${translationVersion}`
+  }
   const [segmentUpdate, setSegmentUpdate] = useState<{ segmentId: string; translatedHTML: string; sequence: number } | null>(null)
   const [runs, setRuns] = useState<Record<string, TranslationRun>>({})
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
-  const [originalPageCount, setOriginalPageCount] = useState<number>()
-  const [pdfHasText, setPdfHasText] = useState<boolean>()
+  const [pageInfo, setPageInfo] = useState<{ key: string; pageCount: number; hasText: boolean }>()
+  const [translateAnchor, setTranslateAnchor] = useState<HTMLElement>()
+  /** The PDF whose page info is fetched early because the pointer reached the Translate button. */
+  const [translateIntentKey, setTranslateIntentKey] = useState<string>()
   const [pendingContinuePaperId, setPendingContinuePaperId] = useState<string | null>(null)
   const [findVisible, setFindVisible] = useState(false)
   const [findQuery, setFindQuery] = useState('')
@@ -171,6 +201,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [contentWidth, setContentWidth] = useState(0)
   const dualRef = useRef<{ active(): PdfViewHandle | null }>(null)
   const scrollSaveTimer = useRef<ReturnType<typeof setTimeout>>()
+  const pendingSave = useRef<ReadingState>()
   const run = paper ? runs[paper.id] : undefined
   const isWorking = Boolean(run?.working)
 
@@ -184,20 +215,23 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   // MARK: Reading state
 
-  useEffect(() => {
-    if (!paper) return
+  const [readerNavigation, setReaderNavigation] = useState<{ id: string; pageIndex?: number; htmlSelector?: string; quote?: string; attachmentId?: string; outlineFraction?: number; outline?: boolean } | null>(null)
+  // Reset during render, before React commits children with the last paper's mode.
+  if (restoredFor !== paper?.id) {
     const mode = resolvedReaderMode(readingState?.readerMode, Boolean(html), Boolean(pdf), Boolean(translated))
     setReaderMode(mode)
     setReaderNavigation(null)
-    if (mode !== 'html') setLastPDFMode(mode)
+    setTranslateAnchor(undefined)
+    setLastPDFMode(mode === 'html' ? 'pdf' : mode)
     setPageIndex(Math.max(0, readingState?.pageIndex ?? 0))
-    setRestoredFor(paper.id)
+    setRestoredFor(paper?.id)
     setStatusMessage(null)
     setRegionEditing(false)
+    setSegmentUpdate(null)
     setAssistantSelection(null)
     setFindStatus(null)
     setTool((current) => ({ ...current, mode: 'browse' }))
-  }, [paper?.id])
+  }
 
   // Keep the mode valid when attachments come and go, such as a finished translation.
   useEffect(() => {
@@ -211,17 +245,46 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   const attachmentFor = (mode: ReaderMode): string | undefined => mode === 'html' ? html?.id : mode === 'translatedPDF' ? translated?.id : sourcePDF?.id
 
-  const persistState = useCallback((mode: ReaderMode, page: number, scrollRatio: number) => {
-    if (!paper || restoredFor !== paper.id) return
+  const flushPosition = useCallback(() => {
     clearTimeout(scrollSaveTimer.current)
-    scrollSaveTimer.current = setTimeout(() => {
-      void window.freddie.library.saveReadingState({ paperId: paper.id, attachmentId: attachmentFor(mode), readerMode: mode, pageIndex: page, scrollRatio: mode === 'html' ? scrollRatio : 0, zoomScale: 1 })
-    }, 600)
-  }, [paper?.id, restoredFor, html?.id, sourcePDF?.id, translated?.id])
+    const pending = pendingSave.current
+    if (!pending) return
+    pendingSave.current = undefined
+    const { modifiedAt: _, ...state } = pending
+    void window.freddie.library.saveReadingState(state).catch((error) => console.error('Unable to save reading position', error))
+  }, [])
 
-  useEffect(() => {
-    if (paper && restoredFor === paper.id) persistState(readerMode, pageIndex, readingState?.scrollRatio ?? 0)
-  }, [readerMode, pageIndex])
+  useLayoutEffect(() => {
+    window.addEventListener('beforeunload', flushPosition)
+    window.addEventListener('blur', flushPosition)
+    return () => {
+      window.removeEventListener('beforeunload', flushPosition)
+      window.removeEventListener('blur', flushPosition)
+      flushPosition()
+    }
+  }, [paper?.id, flushPosition])
+
+  const persistState = (mode: ReaderMode, page: number, ratio: number): void => {
+    if (!paper) return
+    const scrollRatio = mode === 'html' ? Math.round(Math.min(1, Math.max(0, ratio)) * 1000) / 1000 : 0
+    const previous = positions.current.get(paper.id) ?? savedPositions.get(paper.id)
+    if (previous?.readerMode === 'html') htmlPositions.current.set(paper.id, previous.scrollRatio)
+    if (previous?.readerMode === mode && previous.pageIndex === page && previous.scrollRatio === scrollRatio) return
+    const next = { paperId: paper.id, attachmentId: attachmentFor(mode), readerMode: mode, pageIndex: page, scrollRatio, zoomScale: 1, modifiedAt: new Date().toISOString() }
+    positions.current.set(paper.id, next)
+    pendingSave.current = next
+    clearTimeout(scrollSaveTimer.current)
+    scrollSaveTimer.current = setTimeout(flushPosition, 600)
+  }
+
+  const lastView = useRef<{ id: string; mode: ReaderMode; page: number }>()
+  useLayoutEffect(() => {
+    const previous = lastView.current
+    lastView.current = paper && { id: paper.id, mode: readerMode, page: pageIndex }
+    if (paper && previous?.id === paper.id && (previous.mode !== readerMode || previous.page !== pageIndex)) {
+      persistState(readerMode, pageIndex, htmlRatio)
+    }
+  }, [paper?.id, readerMode, pageIndex])
 
   useEffect(() => {
     const element = contentRef.current
@@ -242,21 +305,30 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   // MARK: Page count for partial translations
 
+  const infoKey = `${paper?.id}:${pdf?.id}:${pdf?.createdAt}:${pdfReload}`
+  const info = pageInfo?.key === infoKey ? pageInfo : undefined
+  const originalPageCount = info?.pageCount
+  const pdfHasText = info?.hasText
+  const needInfo = readerMode !== 'html' || translateIntentKey === infoKey ||
+    Boolean(translated || translateAnchor || pendingContinuePaperId === paper?.id)
   useEffect(() => {
-    setOriginalPageCount(undefined)
-    setPdfHasText(undefined)
-    if (!paper || !pdf) return
+    if (!paper || !pdf || !needInfo || info) return
     let cancelled = false
-    void window.freddie.library.pageCount(paper.id, pdf.id).then((result) => {
-      if (!cancelled) {
-        setOriginalPageCount(result.pageCount)
-        setPdfHasText(result.hasText)
-      }
-    }).catch(() => undefined)
+    const timer = setTimeout(() => {
+      void window.freddie.library.pageCount(paper.id, pdf.id).then((result) => {
+        if (!cancelled) setPageInfo({ key: infoKey, ...result })
+      }).catch(() => {
+        if (cancelled || !translateAnchor) return
+        setTranslateAnchor(undefined)
+        // A missing PDF must not hide the HTML translation options.
+        if (translateAnchor.isConnected) void showTranslateMenu(translateAnchor)
+      })
+    }, translateAnchor || pendingContinuePaperId === paper.id ? 0 : 180)
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
-  }, [paper?.id, pdf?.id])
+  }, [infoKey, needInfo, info, translateAnchor, pendingContinuePaperId])
 
   const partial = isPartialTranslation(translated, originalPageCount)
   const fullPDFTranslationComplete = isCompleteTranslation(translated, originalPageCount)
@@ -268,12 +340,22 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
 
   // Sync replaced this paper's files with a version from another device.
   useEffect(() => window.freddie.sync.onApplied((change) => {
-    if (!paper || !change.paperIds.includes(paper.id)) return
-    setHtmlReload((value) => value + 1)
-    setPdfReload((value) => value + 1)
+    if (!change.paperIds.length) return
+    for (const id of change.paperIds) {
+      invalidateHtmlSource(id)
+      htmlPositions.current.delete(id)
+      if (pendingSave.current?.paperId !== id) positions.current.delete(id)
+    }
+    setRevisions((current) => {
+      const next = new Map(current)
+      for (const id of change.paperIds) next.set(id, (current.get(id) ?? 0) + 1)
+      return next
+    })
+    if (paper && change.paperIds.includes(paper.id)) setHtmlReload((value) => value + 1)
   }), [paper?.id])
 
   useEffect(() => window.freddie.translation.onEvent((event: TranslationEvent) => {
+    if (event.kind === 'html') invalidateHtmlSource(event.paperId)
     setRuns((current) => {
       const previous = current[event.paperId] ?? { working: false, cancelling: false }
       let next: TranslationRun = { ...previous, kind: event.kind === 'abstract' ? previous.kind : event.kind }
@@ -292,6 +374,10 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
     if (event.kind === 'html' && event.type === 'finished' && event.message) {
       const { paperId, message, skippedSegmentIds: ids } = event
       setSkippedSegments((current) => ids?.length ? { paperId, message, ids, next: 0 } : current?.paperId === paperId ? null : current)
+    }
+    if (event.type === 'finished' && ['latex', 'scan', 'babeldoc'].includes(event.kind)) {
+      const key = 'translation-' + event.paperId
+      setRevisions((current) => new Map(current).set(key, (current.get(key) ?? 0) + 1))
     }
     if (event.paperId !== paper?.id) return
     if (event.type === 'prepared') {
@@ -313,7 +399,6 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       // Show the saved page, including segments that arrived while it was reloading.
       if (event.kind === 'html') setHtmlReload((value) => value + 1)
       if (event.kind === 'latex' || event.kind === 'scan' || event.kind === 'babeldoc') {
-        setPdfReload((value) => value + 1)
         setReaderMode('bilingualPDF')
         setLastPDFMode('bilingualPDF')
       }
@@ -395,7 +480,6 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   // Paragraphs the last HTML translation skipped, stepped through from the status row; tied to
   // the message that explains them, and valid until the next run re-marks the page.
   const [skippedSegments, setSkippedSegments] = useState<{ paperId: string; message: string; ids: string[]; next: number } | null>(null)
-  const [readerNavigation, setReaderNavigation] = useState<{ id: string; pageIndex?: number; htmlSelector?: string; quote?: string; attachmentId?: string; outlineFraction?: number; outline?: boolean } | null>(null)
   useEffect(() => {
     const request = props.navigation
     if (!request || !paper || (request.paperId && request.paperId !== paper.id) || restoredFor !== paper.id) return
@@ -690,6 +774,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
     if (choice === 'scan') void translateScan()
   }
 
+  useEffect(() => {
+    if (!translateAnchor || !info) return
+    setTranslateAnchor(undefined)
+    if (translateAnchor.isConnected) void showTranslateMenu(translateAnchor)
+  }, [translateAnchor, info])
+
   const showScanSourceMenu = async (anchor: HTMLElement): Promise<void> => {
     if (!paper || !scanTranscription) return
     const choice = await popupMenu([
@@ -781,6 +871,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       return (
         <HomePane
           session={homeSearch.current}
+          positions={homePositions}
           onSelectPaper={props.onSelectPaper ?? (() => {})}
           onContinueTranslation={(paperId) => {
             setPendingContinuePaperId(paperId)
@@ -800,10 +891,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           paperId={paper.id}
           attachmentId={html.id}
           reloadToken={htmlReload}
+          createdAt={html.createdAt}
           displayMode={displayMode}
           appearance={appearance}
           fontSize={fontSize}
-          initialScrollRatio={readingState?.readerMode === 'html' ? readingState.scrollRatio : 0}
+          initialScrollRatio={htmlRatio}
           onScrollRatio={(ratio) => persistState('html', pageIndex, ratio)}
           segmentUpdate={segmentUpdate}
           find={findRequest}
@@ -832,15 +924,16 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       if (!translated || !sourcePDF) return <UnavailableView icon="character.book.closed" title={t('No translated PDF')} description={t('Run PDF translation first to compare the original and translated versions side by side.')} />
       return (
         <DualPdfView
+          key={paper.id}
           ref={dualRef}
           paperId={paper.id}
           original={{
-            url: `${window.freddie.shell.assetURL(paper.id, sourcePDF.id)}?v=${encodeURIComponent(sourcePDF.createdAt)}-${pdfReload}`,
+            url: pdfURL(sourcePDF),
             attachmentId: sourcePDF.id,
             label: sourceReaderLabel()
           }}
           translated={{
-            url: `${window.freddie.shell.assetURL(paper.id, translated.id)}?v=${encodeURIComponent(translated.createdAt)}-${pdfReload}`,
+            url: pdfURL(translated),
             attachmentId: translated.id,
             label: readerLabel(partial ? t('Translation (partial)') : t('Translation')),
             maxPage: partial ? translated.translatedLastPage : undefined
@@ -884,7 +977,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
         key={attachment.id}
         paperId={paper.id}
         attachmentId={attachment.id}
-        url={`${window.freddie.shell.assetURL(paper.id, attachment.id)}?v=${encodeURIComponent(attachment.createdAt)}-${pdfReload}`}
+        url={pdfURL(attachment)}
         pageIndex={pageIndex}
         onPageChange={setPageIndex}
         onOutlineLocation={outline.updateLocation}
@@ -975,7 +1068,17 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
                 <IconButton icon="list.bullet.indent" size={18} label={t('Contents')} active={outline.presented} onClick={() => outline.setPresented((value) => !value)} />
                 <IconButton icon="magnifyingglass" size={18} label={t('Find in Document')} disabled={!findAvailable} onClick={() => { setFindVisible(true); setFindFocus((value) => value + 1) }} />
                 <IconButton icon="plus.circle" size={18} label={props.selection ? t('Add Note to Current Selection') : t('Select text in PDF or HTML to attach a note.')} disabled={!props.selection} onClick={createNote} />
-                <IconButton icon="translate" size={19} label={translateHelp} disabled={isWorking || regionEditing || !hasTranslatableContent} onClick={(event) => void showTranslateMenu(event.currentTarget)} />
+                <IconButton icon="translate" size={19} label={translateHelp} disabled={isWorking || regionEditing || !hasTranslatableContent}
+                  // HTML mode does not read the PDF up front; start when the pointer or focus arrives,
+                  // and show the button pressed while a click waits for it.
+                  active={Boolean(translateAnchor)} aria-busy={Boolean(translateAnchor)}
+                  onPointerEnter={() => { if (pdf && !info) setTranslateIntentKey(infoKey) }}
+                  onFocus={() => { if (pdf && !info) setTranslateIntentKey(infoKey) }}
+                  onClick={(event) => {
+                    if (translateAnchor) setTranslateAnchor(undefined)
+                    else if (pdf && !info) setTranslateAnchor(event.currentTarget)
+                    else void showTranslateMenu(event.currentTarget)
+                  }} />
                 <IconButton icon="square.and.arrow.up" size={18} label={exportingPDF ? t('Exporting PDF…') : t('Share Paper')} onClick={(event) => void showShareMenu(event.currentTarget)} />
               </ToolbarGroup>
             </div>

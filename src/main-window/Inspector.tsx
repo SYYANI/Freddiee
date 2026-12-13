@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { InspectorMode, Note, NoteSelectionContext, Paper, PaperAbstractContent } from '../../shared/types'
 import { commonItemTypes, decodeEditableAuthors, displayAuthors, editableAuthorsText, itemTypeTitle, itemTypeTitles, metadataIdentifierText, sortedItemTypes, type ItemTypeResolution } from '../../shared/library'
-import { formatDate, useApp } from '../app/context'
+import { formatDate, useApp, useLanguage } from '../app/context'
 import { confirmDestructive, errorText, popupMenu } from '../app/native'
 import { useSyncNoteEditing, useSyncReaderActivity } from '../app/syncActivity'
 import { EmptyState, IconButton, Spinner } from '../ui/controls'
@@ -257,7 +257,7 @@ function NotesSection({ notes, selection, focusedNoteId, onFocusHandled, onCreat
   onCreateNote: () => void
   onOpenNoteAnchor: (note: Note) => void
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   return (
     <section className="inspector-section notes">
       <SectionHeader title={t('Notes')}>
@@ -274,7 +274,7 @@ function NotesSection({ notes, selection, focusedNoteId, onFocusHandled, onCreat
 }
 
 function NoteEditor({ note, focus, onFocusHandled, onOpenAnchor }: { note: Note; focus: boolean; onFocusHandled: () => void; onOpenAnchor?: () => void }): JSX.Element {
-  const { t, language } = useApp()
+  const { t, language } = useLanguage()
   const [editing, setEditing] = useState(false)
   useSyncNoteEditing(note.id, note.paperId, editing)
   const [draft, setDraft] = useState(note.body)

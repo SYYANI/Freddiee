@@ -250,9 +250,9 @@ app.on('window-all-closed', () => {
 let backgroundStopped = false
 let stoppingBackground: Promise<void> | undefined
 app.on('before-quit', (event) => {
-  if (backgroundStopped || (!translations?.hasRunningJobs() && !outlines?.hasRunningJobs())) return
+  if (backgroundStopped || !store) return
   event.preventDefault()
-  stoppingBackground ??= Promise.allSettled([translations?.shutdown(), outlines?.shutdown()]).then(() => {
+  stoppingBackground ??= Promise.allSettled([store.flushSelection(), translations?.shutdown(), outlines?.shutdown()]).then(() => {
     backgroundStopped = true
     app.quit()
   })
@@ -536,7 +536,8 @@ async function snapshot(): Promise<LibrarySnapshot> {
   } catch (error) {
     writingError = translator('Unable to load writings: %@', (error as Error).message)
   }
-  return store.clone({
+  // IPC copies the result anyway, so build it from fresh arrays without another deep clone.
+  return {
     papers: [...database.papers].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)),
     attachments: database.attachments,
     notes: [...database.notes].sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt)),
@@ -552,7 +553,7 @@ async function snapshot(): Promise<LibrarySnapshot> {
     htmlTranslatedPaperIds,
     platform: process.platform,
     systemDarkMode: systemDarkMode()
-  })
+  }
 }
 
 function errorMessage(error: unknown): string {
@@ -664,7 +665,7 @@ function registerIpc(): void {
   })
   handle('library:select', (_event, id?: string) => {
     if (id === undefined || id === null) return
-    return store.saveSettings({ lastOpenedPaperId: requireUUID(id) })
+    return store.selectPaper(requireUUID(id))
   })
   handle('library:save-reading-state', (_event, state: Omit<ReadingState, 'modifiedAt'>) => store.saveReadingState({
     paperId: requireUUID(state.paperId),
@@ -699,9 +700,21 @@ function registerIpc(): void {
       syncActivity.endWork(work)
     }
   })
+  // Replacements (including sync) change the file identity even when the attachment ID survives.
+  const pageInfo = new Map<string, Promise<{ pageCount: number; hasText: boolean }>>()
   handle('library:page-count', async (_event, paperId: string, attachmentId: string) => {
-    const metadata = await readPDFMetadata(new Uint8Array(await readFile(store.attachmentPath(requireUUID(paperId), requireUUID(attachmentId)))))
-    return { pageCount: metadata.pageCount, hasText: metadata.hasText }
+    const path = store.attachmentPath(requireUUID(paperId), requireUUID(attachmentId))
+    const file = await stat(path, { bigint: true })
+    const key = JSON.stringify([path, String(file.ino), String(file.size), String(file.mtimeNs), String(file.ctimeNs)])
+    const cached = pageInfo.get(key)
+    if (cached) return cached
+    const request = readFile(path).then((data) => readPDFMetadata(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)))
+      .then(({ pageCount, hasText }) => ({ pageCount, hasText }))
+    pageInfo.set(key, request)
+    if (pageInfo.size > 256) pageInfo.delete(pageInfo.keys().next().value!)
+    const discard = (): void => { if (pageInfo.get(key) === request) pageInfo.delete(key) }
+    void request.then(({ pageCount }) => { if (!pageCount) discard() }, discard)
+    return request
   })
 
   // Document outlines: identifiers only; extraction and model credentials stay in main.

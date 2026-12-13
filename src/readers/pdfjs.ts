@@ -38,12 +38,23 @@ interface CachedDocument {
   task: PDFDocumentLoadingTask
   promise: Promise<PDFDocumentProxy>
   users: number
+  ready: boolean
+  expiry?: ReturnType<typeof setTimeout>
 }
 
 const cache = new Map<string, CachedDocument>()
 
+// Limit idle worker/document pairs independently of any active split views.
+const idle = new Set<CachedDocument>()
+function discard(entry: CachedDocument): void {
+  clearTimeout(entry.expiry)
+  idle.delete(entry)
+  if (cache.get(entry.url) === entry) cache.delete(entry.url)
+  void entry.task.destroy().catch(() => undefined)
+}
+
 /** Shares one loaded document between views of the same file and version. */
-export function openDocument(url: string): { promise: Promise<PDFDocumentProxy>; release: () => void } {
+export function openDocument(url: string, retain = true): { promise: Promise<PDFDocumentProxy>; release: () => void } {
   let entry = cache.get(url)
   if (!entry) {
     const task = pdfjs.getDocument({
@@ -56,19 +67,29 @@ export function openDocument(url: string): { promise: Promise<PDFDocumentProxy>;
       useWorkerFetch: false,
       BinaryDataFactory: BundledBinaryDataFactory
     })
-    entry = { url, task, promise: task.promise, users: 0 }
+    entry = { url, task, promise: task.promise, users: 0, ready: false }
     cache.set(url, entry)
+    const loading = entry
+    void task.promise.then(() => { loading.ready = true }, () => {
+      if (cache.get(url) === loading) cache.delete(url)
+    })
   }
+  clearTimeout(entry.expiry)
+  idle.delete(entry)
   entry.users += 1
+  let released = false
   const current = entry
   return {
     promise: current.promise,
     release: () => {
-      current.users -= 1
-      if (current.users <= 0) {
-        cache.delete(current.url)
-        void current.task.destroy()
-      }
+      if (released) return
+      released = true
+      if (--current.users) return
+      if (!retain) return discard(current)
+      // Allow a sibling mounting in this commit to take over an in-flight load.
+      current.expiry = setTimeout(() => discard(current), current.ready ? 45_000 : 0)
+      idle.add(current)
+      if (idle.size > 2) discard(idle.values().next().value!)
     }
   }
 }

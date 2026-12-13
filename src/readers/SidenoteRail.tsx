@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Note } from '../../shared/types'
-import { useApp } from '../app/context'
+import { useLanguage } from '../app/context'
 import { confirmDestructive } from '../app/native'
 import { useSyncNoteEditing } from '../app/syncActivity'
 import { Icon } from '../ui/Icon'
@@ -60,7 +60,7 @@ export function SidenoteCard({ note, top, focus, onFocusHandled, onHeight }: {
   onFocusHandled?: () => void
   onHeight: (height: number) => void
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const card = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState(false)
   useSyncNoteEditing(note.id, note.paperId, editing)

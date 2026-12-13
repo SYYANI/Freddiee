@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SyncConflictChoice, SyncStatus } from '../../shared/sync'
 import type { AppSettings, LatexToolchainStatus, LLMAPIStyle, LLMReasoningEffort, LLMThinkingMode, ModelProfile, ProviderProfile } from '../../shared/types'
 import { defaultDigestTemplate, digestPlaceholders } from '../../shared/digest'
-import { formatDate, useApp } from '../app/context'
+import { formatDate, useApp, useLanguage } from '../app/context'
 import { confirmDestructive, errorText, popupMenu } from '../app/native'
 import { Button, Checkbox, ProgressBar, Spinner, Switch } from '../ui/controls'
 import { Disclosure, FieldRow, FormNote, FormRow, FormSection, MenuPicker, Stepper, TextInput } from '../ui/form'
@@ -42,7 +42,7 @@ function StatusLabel({ message }: { message?: string | null }): JSX.Element | nu
 }
 
 export function SettingsWindow(): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [tab, setTab] = useState<Tab>(() => (tabs.some((item) => item.id === window.freddie.route.settingsTab) ? window.freddie.route.settingsTab as Tab : 'general'))
   const [modelReveal, setModelReveal] = useState<ModelReveal | undefined>(() => {
     const modelId = window.freddie.route.settingsModelId
@@ -511,7 +511,7 @@ function EntityList<Item extends { id: string }>({ title, items, selectedId, onS
   newLabel: string
   row: (item: Item) => JSX.Element
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   return (
     <div className="entity-list">
       <div className="entity-list-header">
@@ -799,7 +799,7 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
 // MARK: Sync
 
 function SyncTab(): JSX.Element {
-  const { t, language } = useApp()
+  const { t, language } = useLanguage()
   const [status, setStatus] = useState<SyncStatus | null>(null)
 
   useEffect(() => {

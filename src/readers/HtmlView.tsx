@@ -1,6 +1,7 @@
+import { invalidateHtmlSource, preparedHtml } from './htmlSource'
 import { htmlReadingBlocks, showHtmlEchoMarks } from './htmlReadingFocus'
 import type { ReaderEchoProps } from './readingFocus'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { AssistantHistoryAnchor, Note, NoteSelectionContext, TranslationDisplayMode } from '../../shared/types'
 import { buildMatcher, type FindRequest, type FindStatus } from './find'
 import { readerCSS } from './htmlReaderCSS'
@@ -27,6 +28,7 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   paperId: string
   attachmentId: string
   reloadToken: number
+  createdAt?: string
   displayMode: TranslationDisplayMode
   appearance: 'default' | 'paper'
   fontSize: number
@@ -43,7 +45,7 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   assistantHistory?: AssistantHistoryAnchor[]
   onAssistantHistoryActivated?: (anchor: AssistantHistoryAnchor, selection: NoteSelectionContext) => void
   sidenotes: Note[]
-  renderSidenotes: (positions: Array<{ note: Note; top: number }>, layout: { left: number; width: number; scrollTop: number } | null) => JSX.Element | null
+  renderSidenotes: (positions: Array<{ note: Note; top: number }>, layout: { left: number; width: number; scrollTop: number; trackRef: RefObject<HTMLDivElement> } | null) => JSX.Element | null
   regionEditing: boolean
   onRegionEditingExit?: () => void
   regionCommand?: { action: 'undo' | 'redo' | 'restoreAll'; token: number } | null
@@ -51,10 +53,13 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   onLinkActivated: (url: string) => void
 } & ReaderEchoProps>(function HtmlView(props, ref) {
   const frame = useRef<HTMLIFrameElement>(null)
-  const [source, setSource] = useState<string>()
+  const sourceKey = JSON.stringify([props.paperId, props.attachmentId, props.createdAt, props.reloadToken])
+  const [loadedSource, setLoadedSource] = useState<{ key: string; html: string }>()
+  const source = loadedSource?.key === sourceKey ? loadedSource.html : undefined
   const [loadedToken, setLoadedToken] = useState(0)
   const restoredRatio = useRef(props.initialScrollRatio)
-  const [scrollTop, setScrollTop] = useState(0)
+  const scrollTopRef = useRef(0)
+  const sidenotesTrackRef = useRef<HTMLDivElement>(null)
   const [layout, setLayout] = useState<{ left: number; width: number } | null>(null)
   const [positions, setPositions] = useState<Array<{ note: Note; top: number }>>([])
   const regionHistory = useRef<{ undo: string[][]; redo: string[][] }>({ undo: [], redo: [] })
@@ -67,14 +72,14 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
 
   useEffect(() => {
     let cancelled = false
-    void window.freddie.library.readHTML(props.paperId, props.attachmentId).then((html) => {
-      if (cancelled) return
-      setSource(prepareDocument(html, window.freddie.shell.paperBaseURL(props.paperId)))
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [props.paperId, props.attachmentId, props.reloadToken])
+    void preparedHtml(props.paperId, sourceKey, async () => {
+      const html = await window.freddie.library.readHTML(props.paperId, props.attachmentId)
+      return prepareDocument(html, window.freddie.shell.paperBaseURL(props.paperId))
+    }).then((html) => {
+      if (!cancelled) setLoadedSource({ key: sourceKey, html })
+    }).catch((error) => { if (!cancelled) console.error('Unable to load HTML', error) })
+    return () => { cancelled = true }
+  }, [sourceKey])
 
   useEffect(() => {
     restoredRatio.current = props.initialScrollRatio
@@ -127,10 +132,10 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
     setLayout(wide && next.length ? { left: width - 300, width: 280 } : null)
   }, [props.sidenotes, documentOf])
 
-  // The frame's resize listener lives for the document, while display mode and
-  // typography may change. Pinning Contents also resizes it; always use current styles.
-  const layoutCallbacks = useRef({ applyStyles, updateSidenotes })
-  layoutCallbacks.current = { applyStyles, updateSidenotes }
+  // The frame's listeners live for the document, while display mode, typography
+  // and parent callbacks may change. Pinning Contents also resizes it; always use current callbacks.
+  const layoutCallbacks = useRef({ applyStyles, updateSidenotes, onScrollRatio: props.onScrollRatio })
+  layoutCallbacks.current = { applyStyles, updateSidenotes, onScrollRatio: props.onScrollRatio }
 
   // Wire the loaded page: scrolling, selection, links, region editing.
   const onLoad = (): void => {
@@ -138,14 +143,25 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
     const window_ = frame.current?.contentWindow
     if (!document || !window_) return
     applyStyles()
-    const scroller = document.scrollingElement as HTMLElement
+    const scroller = (document.scrollingElement ?? document.documentElement) as HTMLElement
+    let sidenoteFrame: number | undefined
+    const syncSidenoteScroll = (): void => {
+      scrollTopRef.current = scroller.scrollTop
+      if (!sidenotesTrackRef.current) return
+      sidenoteFrame ??= requestAnimationFrame(() => {
+        sidenoteFrame = undefined
+        if (sidenotesTrackRef.current) {
+          sidenotesTrackRef.current.style.transform = `translate3d(0, ${-scrollTopRef.current}px, 0)`
+        }
+      })
+    }
     const restore = (): void => {
       scroller.scrollTop = restoredRatio.current * Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+      syncSidenoteScroll()
     }
     restore()
     // Images may change the height after the first layout.
     setTimeout(restore, 120)
-    let scrollTimer: ReturnType<typeof setTimeout> | undefined
     let positionFrame: number | undefined
     const updatePosition = (): void => {
       positionFrame ??= requestAnimationFrame(() => {
@@ -158,14 +174,14 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
       })
     }
     window_.addEventListener('scroll', () => {
+      if (documentOf() !== document) return
       updatePosition()
-      setScrollTop(scroller.scrollTop)
-      clearTimeout(scrollTimer)
-      scrollTimer = setTimeout(() => {
-        const ratio = scroller.scrollTop / Math.max(1, scroller.scrollHeight - scroller.clientHeight)
-        restoredRatio.current = ratio
-        props.onScrollRatio(ratio)
-      }, 200)
+      syncSidenoteScroll()
+      // The pane debounces disk writes and flushes on departure. Don't leave
+      // another delayed callback here that could fire after switching papers.
+      const ratio = scroller.scrollTop / Math.max(1, scroller.scrollHeight - scroller.clientHeight)
+      restoredRatio.current = ratio
+      layoutCallbacks.current.onScrollRatio(ratio)
     }, { passive: true })
     window_.addEventListener('resize', () => {
       updatePosition()
@@ -481,7 +497,10 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   }
 
   const saveRegions = (): void => {
+    invalidateHtmlSource(props.paperId)
     void window.freddie.library.saveHiddenRegions(props.paperId, props.attachmentId, hiddenPaths())
+      .catch((error) => console.error('Unable to save hidden regions', error))
+      .finally(() => invalidateHtmlSource(props.paperId))
   }
 
   const setHidden = (paths: string[]): void => {
@@ -554,7 +573,7 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
           onLoad={onLoad}
         />
       )}
-      {props.renderSidenotes(positions, layout ? { ...layout, scrollTop } : null)}
+      {props.renderSidenotes(positions, layout ? { ...layout, scrollTop: scrollTopRef.current, trackRef: sidenotesTrackRef } : null)}
     </div>
   )
 })

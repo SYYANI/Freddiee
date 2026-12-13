@@ -7,7 +7,7 @@ export async function renderHomePdfThumbnail(
     return undefined
   }
   const { openDocument } = await import('../readers/pdfjs')
-  const handle = openDocument(url)
+  const handle = openDocument(url, false)
   try {
     const pdf = await handle.promise
     if (pdf.numPages <= 0) return undefined

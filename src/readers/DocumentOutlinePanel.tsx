@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isUntranslatedHeading, outlineAncestors, outlineSourceTitles, visibleOutlineEntries, type DocumentOutlineCache, type DocumentOutlineEntry, type DocumentOutlineSource } from '../../shared/outline'
-import { useApp } from '../app/context'
+import { useLanguage } from '../app/context'
 import { messageBox } from '../app/native'
 import { IconButton } from '../ui/controls'
 import { Icon } from '../ui/Icon'
@@ -23,7 +23,7 @@ export function DocumentOutlinePanel(props: {
   onOrganize: () => void
   onCancel: () => void
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [filter, setFilter] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [selection, setSelection] = useState<string>()

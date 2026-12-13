@@ -14,7 +14,10 @@ import { insertCitationText } from '../src/writing/writingBus'
 
 const paperID = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'
 const snapshot = { papers: [{ id: paperID.toLowerCase(), title: 'Saddles', authors: ['Ada Lovelace'], publishedAt: '2020-01-01T00:00:00Z' }] }
-vi.mock('../src/app/context', () => ({ useApp: () => ({ snapshot, t: (key: string, ...args: unknown[]) => args.length ? `${key}:${args.join(',')}` : key, language: 'en' }), formatDate: (value: string) => value }))
+vi.mock('../src/app/context', () => {
+  const t = (key: string, ...args: unknown[]) => args.length ? `${key}:${args.join(',')}` : key
+  return { useApp: () => ({ snapshot, t, language: 'en' }), useLanguage: () => ({ t, language: 'en' }), formatDate: (value: string) => value }
+})
 vi.mock('../src/app/native', () => ({ popupMenu: vi.fn(async () => null), alertError: vi.fn(), errorText: String }))
 
 function event(id: string, overrides: Partial<LearningEvent> = {}): LearningEvent {

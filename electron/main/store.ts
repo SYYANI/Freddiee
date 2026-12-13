@@ -337,6 +337,46 @@ export class FreddieStore {
 
   // MARK: Reading state and settings
 
+  // Selection is local launch state. Fold a burst of clicks into the next database
+  // write without invalidating the library snapshot or the sync generation.
+  private selectionTimer?: ReturnType<typeof setTimeout>
+
+  selectPaper(id: string): void {
+    if (this.data.settings.lastOpenedPaperId === id) return
+    // The renderer fires and forgets this; a paper a sync just removed is ignored.
+    if (!this.data.papers.some((paper) => paper.id === id)) return
+    this.data.settings.lastOpenedPaperId = id
+    clearTimeout(this.selectionTimer)
+    this.selectionTimer = setTimeout(() => {
+      void this.flushSelection().catch((error) => console.error('Unable to persist selection', error))
+    }, 1000)
+  }
+
+  flushSelection(): Promise<void> {
+    if (!this.selectionTimer) return this.writeQueue
+    if (!this.batchDepth) return this.persist()
+    // An open batch (an import) is not ready to be written, and quitting may never let it
+    // commit. Patch only the selection into the last written database; the batch's own
+    // commit writes it again with everything else.
+    clearTimeout(this.selectionTimer)
+    this.selectionTimer = undefined
+    const id = this.data.settings.lastOpenedPaperId
+    this.writeQueue = this.writeQueue
+      .catch(() => undefined)
+      .then(async () => {
+        let saved: { settings?: Partial<AppSettings> }
+        try {
+          saved = JSON.parse(await readFile(this.databasePath, 'utf8'))
+        } catch {
+          return
+        }
+        if (!saved.settings || saved.settings.lastOpenedPaperId === id) return
+        saved.settings.lastOpenedPaperId = id
+        await atomicWriteFile(this.databasePath, `${JSON.stringify(saved, null, 2)}\n`)
+      })
+    return this.writeQueue
+  }
+
   async saveReadingState(state: Omit<ReadingState, 'modifiedAt'>): Promise<void> {
     this.paper(state.paperId)
     const next: ReadingState = { ...state, scrollRatio: Math.round(Math.min(Math.max(state.scrollRatio, 0), 1) * 1000) / 1000, modifiedAt: now() }
@@ -344,8 +384,11 @@ export class FreddieStore {
     const index = this.data.readingStates.findIndex((item) => item.paperId === state.paperId)
     // This app reads positions by ratio; native Freddie's anchor stays valid while the position does.
     const previous = index >= 0 ? this.data.readingStates[index] : undefined
-    if (previous?.htmlAnchor && previous.attachmentId === next.attachmentId && previous.readerMode === next.readerMode &&
-      previous.pageIndex === next.pageIndex && previous.scrollRatio === next.scrollRatio) next.htmlAnchor = previous.htmlAnchor
+    if (previous && previous.attachmentId === next.attachmentId && previous.readerMode === next.readerMode &&
+      previous.pageIndex === next.pageIndex && previous.scrollRatio === next.scrollRatio) {
+      if (previous.zoomScale === next.zoomScale) return
+      if (previous.htmlAnchor) next.htmlAnchor = previous.htmlAnchor
+    }
     if (index >= 0) this.data.readingStates[index] = next
     else this.data.readingStates.push(next)
     await this.commit(false)
@@ -546,6 +589,8 @@ export class FreddieStore {
   }
 
   private persist(): Promise<void> {
+    clearTimeout(this.selectionTimer)
+    this.selectionTimer = undefined
     const serialized = `${JSON.stringify(this.data, null, 2)}\n`
     this.writeQueue = this.writeQueue
       .catch(() => undefined)

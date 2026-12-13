@@ -54,6 +54,50 @@ interface PageSize {
   height: number
 }
 
+interface PageMetrics extends PageSize {
+  geometry: PageGeometry
+}
+
+// A document can be shared by the single and bilingual readers. Only measure pages
+// they visit and let the measurements expire with the PDF.js document.
+const measurements = new WeakMap<PDFDocumentProxy, Map<number, PageMetrics>>()
+const pendingMeasurements = new WeakMap<PDFDocumentProxy, Map<number, Promise<PageMetrics>>>()
+
+function measurePage(document: PDFDocumentProxy, index: number): Promise<PageMetrics> {
+  let pages = measurements.get(document)
+  if (!pages) {
+    pages = new Map()
+    measurements.set(document, pages)
+  }
+  const cached = pages.get(index)
+  if (cached) return Promise.resolve(cached)
+  let pending = pendingMeasurements.get(document)
+  if (!pending) {
+    pending = new Map()
+    pendingMeasurements.set(document, pending)
+  }
+  const existing = pending.get(index)
+  if (existing) return existing
+  const request = document.getPage(index + 1).then((page) => {
+    const viewport = page.getViewport({ scale: 1 })
+    const { width, height } = viewport
+    const geometry: PageGeometry = {
+      toNormalized: (x, y) => {
+        const [left, top] = viewport.convertToViewportPoint(x, y) as [number, number]
+        return [left / width, top / height]
+      },
+      toPDF: (x, y) => viewport.convertToPdfPoint(x * width, y * height) as [number, number]
+    }
+    const metrics = { width, height, geometry }
+    pages.set(index, metrics)
+    return metrics
+  }).finally(() => {
+    if (pending.get(index) === request) pending.delete(index)
+  })
+  pending.set(index, request)
+  return request
+}
+
 const pageGap = 10
 const railWidth = 280
 const minimumReaderWidth = 480
@@ -144,7 +188,8 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   const pageReading = useRef(new Map<number, { text: string; paragraphs: PdfReadingParagraph[] }>())
   const [annotations, setAnnotations] = useState<PdfAnnotation[]>([])
   // Stored records are in PDF page space; each page's PDF.js transform converts them.
-  const [records, setRecords] = useState<PdfAnnotationRecord[] | null>(null)
+  const [recordsReady, setRecordsReady] = useState(false)
+  const [measured, setMeasured] = useState(0)
   const geometries = useRef<PageGeometry[]>([])
   const unplacedRecords = useRef<PdfAnnotationRecord[]>([])
   const history = useRef<{ undo: PdfAnnotation[][]; redo: PdfAnnotation[][] }>({ undo: [], redo: [] })
@@ -157,36 +202,31 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   const historyInteraction = useRef({ activate: props.onAssistantHistoryActivated, mode: props.tool?.mode })
   historyInteraction.current = { activate: props.onAssistantHistoryActivated, mode: props.tool?.mode }
 
-  // Load the document and every page's size.
+  // The target page supplies a provisional layout for unseen pages. Never put
+  // a remote page or even a slow neighbour on the first bitmap's critical path.
   useEffect(() => {
     setDocument(undefined)
     setSizes([])
     setError(undefined)
+    restoredFor.current = undefined
     texts.current = undefined
+    geometries.current = []
     pageReading.current.clear()
     const handle = openDocument(url)
     let cancelled = false
     handle.promise.then(async (loaded) => {
-      const loadedSizes: PageSize[] = []
-      const loadedGeometries: PageGeometry[] = []
-      // Ask for every page at once; awaiting them one by one serializes a worker round trip per page.
-      const pages = await Promise.all(Array.from({ length: loaded.numPages }, (_, index) => loaded.getPage(index + 1)))
-      for (const page of pages) {
-        const viewport = page.getViewport({ scale: 1 })
-        loadedSizes.push({ width: viewport.width, height: viewport.height })
-        loadedGeometries.push({
-          toNormalized: (x, y) => {
-            const [left, top] = viewport.convertToViewportPoint(x, y) as [number, number]
-            return [left / viewport.width, top / viewport.height]
-          },
-          toPDF: (x, y) => viewport.convertToPdfPoint(x * viewport.width, y * viewport.height) as [number, number]
-        })
+      if (cancelled) return
+      const target = Math.max(0, Math.min(props.pageIndex, loaded.numPages - 1))
+      const estimate = await measurePage(loaded, target)
+      if (cancelled) return
+      const initial = Array<PageSize>(loaded.numPages).fill(estimate)
+      for (const [index, metrics] of measurements.get(loaded)!) {
+        initial[index] = metrics
+        geometries.current[index] = metrics.geometry
       }
-      if (!cancelled) {
-        geometries.current = loadedGeometries
-        setDocument(loaded)
-        setSizes(loadedSizes)
-      }
+      setVisible([target, target, target, target])
+      setDocument(loaded)
+      setSizes(initial)
     }).catch((reason: unknown) => {
       if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason))
     })
@@ -197,31 +237,61 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   }, [url])
 
   useEffect(() => {
+    if (!document) return
     let cancelled = false
-    history.current = { undo: [], redo: [] }
-    setRecords(null)
-    void window.freddie.annotations.list(paperId, attachmentId).then((list) => {
-      if (!cancelled) setRecords(list)
-    })
-    return () => {
-      cancelled = true
+    for (let index = visible[0]; index <= visible[1]; index++) {
+      if (geometries.current[index]) continue
+      void measurePage(document, index).then((metrics) => {
+        if (cancelled) return
+        geometries.current[index] = metrics.geometry
+        setMeasured((count) => count + 1)
+        setSizes((previous) => {
+          const size = previous[index]
+          if (!size || (size.width === metrics.width && size.height === metrics.height)) return previous
+          const next = previous.slice()
+          next[index] = metrics
+          return next
+        })
+      }).catch((reason: unknown) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason))
+      })
     }
-    // A new URL is a reloaded file, possibly with synced annotations.
-  }, [paperId, attachmentId, url])
+    return () => { cancelled = true }
+  }, [document, visible])
 
   useEffect(() => {
-    if (!records || !sizes.length) return
+    let cancelled = false
+    history.current = { undo: [], redo: [] }
+    setAnnotations([])
+    setRecordsReady(false)
+    unplacedRecords.current = []
+    void window.freddie.annotations.list(paperId, attachmentId).then((list) => {
+      if (cancelled) return
+      unplacedRecords.current = list
+      setRecordsReady(true)
+    }).catch((reason: unknown) => {
+      if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason))
+    })
+    return () => { cancelled = true }
+  }, [paperId, attachmentId, url])
+
+  // Keep records in native coordinates until their page has real geometry. Newly
+  // visible records predate every edit, including every saved undo/redo snapshot.
+  useLayoutEffect(() => {
+    if (!recordsReady || !document || !unplacedRecords.current.length) return
     const placed: PdfAnnotation[] = []
-    const unplaced: PdfAnnotationRecord[] = []
-    for (const record of records) {
+    unplacedRecords.current = unplacedRecords.current.filter((record) => {
       const geometry = geometries.current[record.pageIndex]
-      if (geometry) placed.push(recordToAnnotation(record, attachmentId, geometry))
-      else unplaced.push(record)
-    }
-    // Records for pages this file lacks (a partial translation) are kept, not shown.
-    unplacedRecords.current = unplaced
-    setAnnotations(placed)
-  }, [records, sizes, attachmentId])
+      if (!geometry) return true
+      placed.push(recordToAnnotation(record, attachmentId, geometry))
+      return false
+    })
+    if (!placed.length) return
+    const append = (current: PdfAnnotation[]): PdfAnnotation[] => current.concat(placed)
+    history.current.undo = history.current.undo.map(append)
+    history.current.redo = history.current.redo.map(append)
+    setAnnotations(append)
+  }, [recordsReady, document, measured, attachmentId])
 
   const saveAnnotations = useCallback((list: PdfAnnotation[]) => {
     const stored = list.flatMap((annotation) => {
@@ -333,7 +403,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     }
   }, [props.pageIndex, sizes.length, containerWidth, url])
 
-  // Keep the same place on the page when the scale changes: the point under the pointer while
+  // Keep the same place as estimates or scale change. Use the point under the pointer while
   // zooming, otherwise the top of the view.
   const committedLayout = useRef({ scale, sizes, tops, readerWidth })
   const zoomFocus = useRef<{ x: number; y: number } | null>(null)
@@ -343,14 +413,15 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     committedLayout.current = { scale, sizes, tops, readerWidth }
     const focus = zoomFocus.current
     zoomFocus.current = null
-    if (!element || !sizes.length || previous.sizes !== sizes || previous.scale === scale) return
+    if (!element || !sizes.length || previous.sizes.length !== sizes.length || (previous.sizes === sizes && previous.scale === scale)) return
     const viewX = focus?.x ?? element.clientWidth / 2
-    const viewY = focus?.y ?? 0
+    const viewY = focus?.y ?? (previous.sizes !== sizes ? pageGap : 0)
     const { top, left } = scrollPosition.current
     const index = pageIndexAt(previous.tops, sizes.length, top + viewY)
     const size = sizes[index]
-    const fractionY = (top + viewY - previous.tops[index]) / (size.height * previous.scale)
-    const fractionX = (left + viewX - pageLeft(size.width * previous.scale, previous.readerWidth)) / (size.width * previous.scale)
+    const oldSize = previous.sizes[index]
+    const fractionY = (top + viewY - previous.tops[index]) / (oldSize.height * previous.scale)
+    const fractionX = (left + viewX - pageLeft(oldSize.width * previous.scale, previous.readerWidth)) / (oldSize.width * previous.scale)
     programmatic.current += 1
     element.scrollTop = tops[index] + fractionY * size.height * scale - viewY
     element.scrollLeft = pageLeft(size.width * scale, readerWidth) + fractionX * size.width * scale - viewX
@@ -727,6 +798,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   })
 
   const commitAnnotations = useCallback((next: PdfAnnotation[]) => {
+    if (!recordsReady) return
     setAnnotations((previous) => {
       history.current.undo.push(previous)
       history.current.redo = []
@@ -734,7 +806,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       return next
     })
     requestAnimationFrame(() => props.onAnnotationState?.({ ...annotationState(), hasTextSelection: Boolean(pdfSelection(textRoot.current)?.toString()) }))
-  }, [saveAnnotations])
+  }, [saveAnnotations, recordsReady])
 
   // PdfPage is memoized: give it stable callbacks and per-page annotation lists, so scrolling or a
   // page finishing its render re-renders only the pages whose props changed, not every page.
@@ -891,6 +963,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
         <div ref={textHost} className="pdf-canvas-area" style={{ height: totalHeight, width: showsRail ? readerWidth : Math.max(readerWidth, Math.round(widestPage * scale + 2 * pageSideMargin)) }}>
           {document && textPortal && sizes.slice(visible[0], visible[1] + 1).map((size, offset) => {
             const index = visible[0] + offset
+            if (!geometries.current[index]) return null
             return (
               <PdfPage
                 key={index}
@@ -909,7 +982,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
                 missing={props.maxPage !== undefined && index >= props.maxPage}
                 paperTone={appearance === 'paper'}
                 annotations={annotationsByPage.get(index) ?? noAnnotations}
-                tool={props.tool}
+                tool={recordsReady ? props.tool : undefined}
                 onRendered={onPageRendered}
                 collectReading={Boolean(props.onReadingFocus)}
                 onCommitInk={onCommitInk}

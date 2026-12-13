@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useApp } from '../app/context'
+import { useLanguage } from '../app/context'
 
 function ExternalLink({ title, url }: { title: string; url: string }): JSX.Element {
   return <button type="button" className="link-button" onClick={() => void window.freddie.shell.openExternal(url)}>{title}</button>
@@ -15,7 +15,7 @@ function Credit({ title, children }: { title: string; children: ReactNode }): JS
 }
 
 export function AboutWindow(): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   return (
     <div className="about-window drag-region">
       <div className="about-identity">

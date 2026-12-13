@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import type { WritingMetadata } from '../../shared/types'
 import { citationRecords, citedPaperIds, deriveWritingTitle, wordCount } from '../../shared/writing'
@@ -15,6 +16,9 @@ const stalenessToleranceMs = 2000
  * a writing survives any library schema change; `meta.json` only caches what lists need.
  */
 export class WritingStore {
+  /** Parsed metadata by writing, keyed by the file stamps it was read with. */
+  private readonly cache = new Map<string, { stamp: string; metadata: WritingMetadata }>()
+
   constructor(readonly root: string) {}
 
   directory(id: string): string {
@@ -42,29 +46,44 @@ export class WritingStore {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
       throw error
     }
-    const writings: WritingMetadata[] = []
-    for (const entry of entries) {
-      if (!/^[0-9a-f-]{36}$/i.test(entry)) continue
-      const metadata = await this.loadMetadata(entry).catch(() => undefined)
-      if (metadata) writings.push(metadata)
-    }
+    const ids = entries.filter((entry) => /^[0-9a-f-]{36}$/i.test(entry))
+    for (const id of this.cache.keys()) if (!ids.includes(id)) this.cache.delete(id)
+    const loaded = await Promise.all(ids.map((id) => this.loadMetadata(id).catch(() => undefined)))
+    const writings = loaded.filter((metadata): metadata is WritingMetadata => Boolean(metadata))
     return writings.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt))
   }
 
   private async loadMetadata(id: string): Promise<WritingMetadata | undefined> {
     const markdownPath = this.markdownPath(id)
+    const metadataPath = join(this.directory(id), metadataFilename)
     let markdownStat
     try {
       markdownStat = await stat(markdownPath)
     } catch {
+      this.cache.delete(id)
       return undefined
     }
+    const metadataStat = await stat(metadataPath).catch(() => undefined)
+    // Sync and other apps write these files directly, so the stamps, not our own saves, decide freshness.
+    const stamp = `${markdownStat.mtimeMs}:${markdownStat.size}:${metadataStat?.mtimeMs ?? ''}:${metadataStat?.size ?? ''}`
+    const hit = this.cache.get(id)
+    if (hit?.stamp === stamp) return hit.metadata
+    const metadata = await this.readMetadata(id, markdownPath, metadataPath, markdownStat, metadataStat)
+    this.cache.set(id, { stamp, metadata })
+    return metadata
+  }
+
+  private async readMetadata(
+    id: string,
+    markdownPath: string,
+    metadataPath: string,
+    markdownStat: Stats,
+    metadataStat: Stats | undefined
+  ): Promise<WritingMetadata> {
     let createdAt = markdownStat.birthtime.toISOString()
     let modifiedAt = markdownStat.mtime.toISOString()
     try {
-      const metadataPath = join(this.directory(id), metadataFilename)
-      const metadataStat = await stat(metadataPath)
-      if (markdownStat.mtimeMs - metadataStat.mtimeMs <= stalenessToleranceMs) {
+      if (metadataStat && markdownStat.mtimeMs - metadataStat.mtimeMs <= stalenessToleranceMs) {
         const cached = JSON.parse(await readFile(metadataPath, 'utf8')) as WritingMetadata & { citationCacheVersion?: number }
         if (cached.id === id) {
           if (cached.citationCacheVersion === 1 && Array.isArray(cached.citations)) return cached
@@ -78,7 +97,7 @@ export class WritingStore {
     }
     const markdown = await readFile(markdownPath, 'utf8')
     const metadata = makeMetadata(id, markdown, createdAt, modifiedAt)
-    await atomicWriteFile(join(this.directory(id), metadataFilename), `${JSON.stringify(metadata, null, 2)}\n`)
+    await atomicWriteFile(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`)
     return metadata
   }
 

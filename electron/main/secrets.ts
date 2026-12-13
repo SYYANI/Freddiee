@@ -20,6 +20,9 @@ interface SecretFile {
 export class SecretStore {
   private readonly path: string
   private queue: Promise<void> = Promise.resolve()
+  /** Only this store writes the file, so the provider list is read once and kept current by `update`. */
+  private providerIds?: Set<string>
+  private generation = 0
 
   constructor(root: string) {
     this.path = join(root, 'secrets.json')
@@ -39,6 +42,8 @@ export class SecretStore {
       const file = await this.read()
       change(file)
       await atomicWriteFile(this.path, `${JSON.stringify(file, null, 2)}\n`, 0o600)
+      this.generation += 1
+      this.providerIds = new Set(Object.keys(file.providers ?? {}))
     })
     return this.queue
   }
@@ -84,7 +89,14 @@ export class SecretStore {
   }
 
   async configuredProviderIds(): Promise<Set<string>> {
-    return new Set(Object.keys((await this.read()).providers ?? {}))
+    if (!this.providerIds) {
+      const generation = this.generation
+      const ids = new Set(Object.keys((await this.read()).providers ?? {}))
+      // An update that finished during the read already stored a newer list.
+      if (generation === this.generation) this.providerIds = ids
+      else return new Set(this.providerIds ?? ids)
+    }
+    return new Set(this.providerIds)
   }
 
   /** Moves the single schema-2 key to the provider profile that replaced its settings. */

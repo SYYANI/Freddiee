@@ -5,24 +5,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PdfView, type PdfViewHandle, type PdfViewProps } from '../src/readers/PdfView'
 
 const fixture = vi.hoisted(() => ({
-  render: vi.fn(), textLayer: vi.fn(), cancel: vi.fn(),
-  holdBitmap: false, canvases: [] as HTMLCanvasElement[],
+  getPage: vi.fn(), render: vi.fn(), textLayer: vi.fn(), cancel: vi.fn(),
+  tallPage: 0, holdBitmap: false, canvases: [] as HTMLCanvasElement[],
   text: undefined as Promise<{ page: number }> | undefined
 }))
 vi.mock('../src/readers/pdfjs', () => ({
-  openDocument: () => ({ promise: Promise.resolve({ numPages: 2000, getPage: async (page: number) => ({
-    getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale,
-      convertToViewportPoint: (x: number, y: number) => [x * scale, (800 - y) * scale],
-      convertToPdfPoint: (x: number, y: number) => [x / scale, 800 - y / scale] }),
-    render: ({ canvas }: { canvas: HTMLCanvasElement }) => {
-      fixture.render(page); fixture.canvases.push(canvas)
-      let reject!: (error: Error) => void
-      const promise = page === 1 && fixture.holdBitmap ? new Promise<void>((_done, fail) => { reject = fail }) : Promise.resolve()
-      return { promise, cancel() { fixture.cancel(page); reject?.(new Error('cancelled')) } }
-    },
-    getTextContent: async () => ({ ...(page === 1 && fixture.text ? await fixture.text : { page }), items: [{ str: `Page ${page}` }], styles: {} }),
-    getAnnotations: async () => []
-  }) }), release() {} }),
+  openDocument: () => ({ promise: Promise.resolve({ numPages: 2000, getPage: async (page: number) => {
+    fixture.getPage(page)
+    const height = fixture.tallPage === page ? 1200 : 800
+    return {
+      getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: height * scale,
+        convertToViewportPoint: (x: number, y: number) => [x * scale, (height - y) * scale],
+        convertToPdfPoint: (x: number, y: number) => [x / scale, height - y / scale] }),
+      render: ({ canvas }: { canvas: HTMLCanvasElement }) => {
+        fixture.render(page); fixture.canvases.push(canvas)
+        let reject!: (error: Error) => void
+        const promise = page === 1 && fixture.holdBitmap ? new Promise<void>((_done, fail) => { reject = fail }) : Promise.resolve()
+        return { promise, cancel() { fixture.cancel(page); reject?.(new Error('cancelled')) } }
+      },
+      getTextContent: async () => ({ ...(page === 1 && fixture.text ? await fixture.text : { page }), items: [{ str: `Page ${page}` }], styles: {} }),
+      getAnnotations: async () => []
+    }
+  } }), release() {} }),
   pageTexts: async () => [],
   pdfjs: { TextLayer: class {
     constructor(private options: { container: HTMLElement; textContentSource: { page: number } | ReadableStream<{ page: number }> }) {}
@@ -41,8 +45,8 @@ vi.mock('../src/readers/pdfjs', () => ({
 let root: Root, container: HTMLDivElement, props: PdfViewProps
 beforeEach(() => {
   vi.useFakeTimers()
-  fixture.render.mockClear(); fixture.textLayer.mockClear(); fixture.cancel.mockClear()
-  fixture.text = undefined; fixture.holdBitmap = false; fixture.canvases = []
+  fixture.getPage.mockClear(); fixture.render.mockClear(); fixture.textLayer.mockClear(); fixture.cancel.mockClear()
+  fixture.tallPage = 0; fixture.text = undefined; fixture.holdBitmap = false; fixture.canvases = []
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('CSS', {})
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -71,6 +75,45 @@ const tick = async (milliseconds = 50) => {
 const textRoot = () => container.querySelector('.pdf-canvas-area')!.shadowRoot!
 
 describe('PDF viewport lifecycle', () => {
+  it('opens at the saved page without requesting all 2000 page geometries', async () => {
+    await render({ pageIndex: 1499 })
+    await tick()
+    expect(fixture.getPage.mock.calls[0][0]).toBe(1500)
+    expect(fixture.render).toHaveBeenCalledWith(1500)
+    expect(fixture.getPage.mock.calls.length).toBeLessThan(12)
+    expect(fixture.getPage).not.toHaveBeenCalledWith(1)
+    expect(fixture.getPage).not.toHaveBeenCalledWith(2000)
+  })
+
+  it('keeps the saved page anchored when a taller preceding page is measured', async () => {
+    fixture.tallPage = 1000
+    await render({ pageIndex: 1000 })
+    await tick()
+    expect(container.querySelector('.pdf-scroller')!.scrollTop).toBe(810_400)
+    expect(props.onPageChange).not.toHaveBeenCalled()
+  })
+
+  it('preserves unseen native records through edits, first visit and undo', async () => {
+    const record = {
+      id: 'stored', pageIndex: 1000, kind: 'text' as const, contents: 'From sync',
+      bounds: { x: 100, y: 120, width: 24, height: 24 }, lineWidth: 1,
+      color: { red: 1, green: 0, blue: 0, alpha: 1 }, quadrilateralPoints: [], inkPaths: [],
+      createdAt: '2026-01-01T00:00:00Z', modifiedAt: '2026-01-01T00:00:00Z'
+    }
+    vi.mocked(window.freddie.annotations.list).mockResolvedValue([record])
+    const reader = createRef<PdfViewHandle>()
+    const show = (pageIndex: number) => act(async () => root.render(createElement(PdfView, { ...props, pageIndex, ref: reader })))
+    await show(0)
+    await tick()
+    await act(async () => reader.current!.addTextNote(0, { x: 0.2, y: 0.3 }, 'New'))
+    expect(window.freddie.annotations.save).toHaveBeenCalledWith('paper', 'pdf', expect.arrayContaining([record]))
+    await show(1000)
+    await tick()
+    expect(container.querySelector('.annotation-note')?.getAttribute('title')).toBe('From sync')
+    await act(async () => reader.current!.undo())
+    expect(window.freddie.annotations.save).toHaveBeenLastCalledWith('paper', 'pdf', [record])
+  })
+
   it('mounts only nearby pages in a 2000-page document and releases old bitmaps on a jump', async () => {
     await render()
     await tick()

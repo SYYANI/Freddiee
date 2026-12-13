@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { LearningOpenQuestion } from '../../shared/learning'
-import { useApp } from '../app/context'
+import { useLanguage } from '../app/context'
 import { Icon } from '../ui/Icon'
 import { Button, IconButton } from '../ui/controls'
 import { echoCitation } from './preview'
@@ -42,7 +42,7 @@ export function OpenQuestionNotice({ questions, onDismiss, onOpenCitation }: {
   onDismiss: () => void
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [listOpen, setListOpen] = useState(false)
   // Leaves by itself unless the reader is looking at the list.
   useEffect(() => {

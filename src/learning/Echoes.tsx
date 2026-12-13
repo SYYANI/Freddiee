@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { LearningEcho, LearningEvent } from '../../shared/learning'
 import type { MenuItemSpec } from '../../shared/types'
 import { quoteCitationMarkdown } from '../../shared/writing'
-import { useApp } from '../app/context'
+import { useApp, useLanguage } from '../app/context'
 import { alertError, errorText, popupMenu } from '../app/native'
 import { Icon } from '../ui/Icon'
 import { Button } from '../ui/controls'
@@ -62,7 +62,7 @@ export function EchoCard({ echo, paperTitle, compact, help, accessory, onActivat
   draggable?: boolean
   onDragStart?: (event: DragEvent) => void
 }): JSX.Element {
-  const { t, language } = useApp()
+  const { t, language } = useLanguage()
   const { event } = echo
   const location = ['', event.pageIndex !== undefined ? t('p. %lld', event.pageIndex + 1) : '', relativeTime(event.occurredAt, language)].filter((part, index) => index === 0 || part).join(' · ')
   const tooltip = [t(kindTitle[event.kind]), reason(echo, t), help].filter(Boolean).join('\n')
@@ -122,7 +122,7 @@ function useEchoMenu(context: { paperId: string } | { writingId: string }, actio
 }
 
 function MoreButton({ onClick }: { onClick: (anchor: HTMLElement) => void }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   return <button type="button" className="echo-more" title={t('More')} aria-label={t('More')} onClick={(event) => onClick(event.currentTarget)}>
     <Icon name="ellipsis" size={14} />
   </button>
@@ -132,7 +132,7 @@ const explanationKey = 'As you read, passages you highlighted, noted or asked ab
 
 /** The Echoes tab: cards that relate to the screen, a seen pile, or a faint mark when nothing relates. */
 export function EchoesPane({ echoes, seen, paperId, ...actions }: EchoActions & { echoes: LearningEcho[]; seen: ReadonlySet<string>; paperId: string }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [showsSeen, setShowsSeen] = useState(false)
   const title = usePaperTitle(paperId)
   const menu = useEchoMenu({ paperId }, actions)

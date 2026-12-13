@@ -10,12 +10,14 @@ import {
   type LibraryFilter,
   type LibraryGrouping
 } from '../../shared/library'
-import { useApp } from '../app/context'
+import { useApp, useLanguage } from '../app/context'
+import { sameStringList, useOptimisticSetting } from '../app/useOptimisticSetting'
 import { popupMenu } from '../app/native'
 import { Button, EmptyState } from '../ui/controls'
 import { Icon } from '../ui/Icon'
 
 const paperDragType = 'application/x-freddie-paper'
+const saveCollapsedFolders = (ids: string[]): Promise<void> => window.freddie.folders.setCollapsed(ids)
 
 export interface SidebarActions {
   onSelect: (paperId?: string) => void
@@ -38,7 +40,8 @@ export function LibrarySidebar({ query, onQuery, grouping, itemTypes, filter, on
 }): JSX.Element {
   const { snapshot, t } = useApp()
   const papers = snapshot.papers
-  const collapsed = useMemo(() => new Set(snapshot.settings.collapsedFolderIds), [snapshot.settings.collapsedFolderIds])
+  const [collapsedIds, setCollapsedIds] = useOptimisticSetting(snapshot.settings.collapsedFolderIds, saveCollapsedFolders, sameStringList)
+  const collapsed = useMemo(() => new Set(collapsedIds), [collapsedIds])
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [compact, setCompact] = useState(() => {
     try { return localStorage.getItem('freddie.compactLibrary') === 'true' } catch { return false }
@@ -53,13 +56,13 @@ export function LibrarySidebar({ query, onQuery, grouping, itemTypes, filter, on
     onFilterChange({ criteria: [], itemTypes: [] })
   }
   const hasFolders = grouping.folderSections.length > 0
-  const folderChoices = grouping.folderSections.map((section) => ({ id: section.folder.id, name: section.folder.name }))
+  const folderChoices = useMemo(() => grouping.folderSections.map((section) => ({ id: section.folder.id, name: section.folder.name })), [grouping.folderSections])
 
   // Keep the selected paper visible when it is selected from outside the list.
   useEffect(() => {
     if (!selectedPaper) return
     const folderId = grouping.folderIdByPaperId.get(selectedPaper.id)
-    if (!query.trim() && folderId && collapsed.has(folderId)) void window.freddie.folders.setCollapsed([...collapsed].filter((id) => id !== folderId))
+    if (!query.trim() && folderId && collapsed.has(folderId)) setCollapsedIds([...collapsed].filter((id) => id !== folderId))
     requestAnimationFrame(() => document.querySelector(`[data-paper-row="${selectedPaper.id}"]`)?.scrollIntoView({ block: 'nearest' }))
   }, [selectedPaper?.id])
 
@@ -67,7 +70,7 @@ export function LibrarySidebar({ query, onQuery, grouping, itemTypes, filter, on
     const next = new Set(collapsed)
     if (next.has(folderId)) next.delete(folderId)
     else next.add(folderId)
-    void window.freddie.folders.setCollapsed([...next])
+    setCollapsedIds([...next])
   }
 
   const dropProps = (target: string, folderId: string | null) => ({
@@ -263,7 +266,7 @@ const PaperRow = memo(function PaperRow({ paper, selected, currentFolderId, fold
   onDelete: (paper: Paper) => void
   onNewFolder: (paperId?: string) => void
 }) {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const identifier = sidebarIdentifierText(paper, t)
 
   const contextMenu = async (event: MouseEvent): Promise<void> => {

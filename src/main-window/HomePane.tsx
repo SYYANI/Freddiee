@@ -18,10 +18,10 @@ import {
   type HomePaperSourceKind
 } from '../../shared/home'
 import { displayAuthors } from '../../shared/library'
-import type { ImportProgress, Paper, WritingMetadata } from '../../shared/types'
+import type { ImportProgress, Paper, ReadingState, WritingMetadata } from '../../shared/types'
 import { citationDestination } from '../../shared/writing'
 import type { AgentSeedContext } from '../../shared/agent'
-import { useApp } from '../app/context'
+import { useApp, useLanguage } from '../app/context'
 import { alertError, errorText } from '../app/native'
 import { relativeTime } from '../learning/preview'
 import { Button, Checkbox, EmptyState, IconButton } from '../ui/controls'
@@ -37,6 +37,7 @@ export interface HomeSearchSession {
 }
 
 export interface HomePaneProps {
+  positions?: ReadonlyMap<string, ReadingState>
   session?: HomeSearchSession
   onSelectPaper: (paperId: string) => void
   onContinueTranslation?: (paperId: string) => void
@@ -45,7 +46,7 @@ export interface HomePaneProps {
   onAskAgent?: (prompt: string, seed: AgentSeedContext) => void
 }
 
-export function HomePane({ session, onSelectPaper, onContinueTranslation, onOpenCitation, onAskAgent }: HomePaneProps): JSX.Element {
+export function HomePane({ session, positions, onSelectPaper, onContinueTranslation, onOpenCitation, onAskAgent }: HomePaneProps): JSX.Element {
   const { snapshot, t, language } = useApp()
   const [openedAt] = useState(() => {
     readingResumeStore.reload()
@@ -74,15 +75,25 @@ export function HomePane({ session, onSelectPaper, onContinueTranslation, onOpen
     })
   }, [])
 
+  // Selecting a paper no longer refreshes the snapshot's settings, so the paper opened
+  // most recently in this renderer comes first; the saved one covers a fresh install.
+  const lastOpenedPaperId = useMemo(() => {
+    let latest: [string, string] | undefined
+    for (const entry of Object.entries(openedAt)) {
+      if (!latest || entry[1].localeCompare(latest[1]) > 0) latest = entry
+    }
+    return latest?.[0] ?? snapshot.settings.lastOpenedPaperId
+  }, [openedAt, snapshot.settings.lastOpenedPaperId])
+
   const continueReading = useMemo(() => buildContinueReading({
     papers: snapshot.papers,
-    readingStates: snapshot.readingStates,
+    readingStates: positions?.size ? [...snapshot.readingStates.filter((state) => !positions.has(state.paperId)), ...positions.values()] : snapshot.readingStates,
     attachments: snapshot.attachments,
     htmlTranslatedPaperIds: snapshot.htmlTranslatedPaperIds,
-    lastOpenedPaperId: snapshot.settings.lastOpenedPaperId,
+    lastOpenedPaperId,
     openedAt,
     limit: homeHandLimit
-  }), [snapshot.papers, snapshot.readingStates, snapshot.attachments, snapshot.htmlTranslatedPaperIds, snapshot.settings.lastOpenedPaperId, openedAt])
+  }), [positions, snapshot.papers, snapshot.readingStates, snapshot.attachments, snapshot.htmlTranslatedPaperIds, lastOpenedPaperId, openedAt])
 
   const recentlyAdded = useMemo(() => buildRecentlyAdded({
     papers: snapshot.papers,
@@ -713,7 +724,7 @@ function HomeReadingHand({
   onOpenPaper: (paperId: string) => void
   onContinueTranslation?: (paperId: string) => void
 }): JSX.Element | null {
-  const { t, language } = useApp()
+  const { t, language } = useLanguage()
   const [selectedId, setSelectedId] = useState<string>()
   const [hoveredId, setHoveredId] = useState<string>()
   const [pageCounts, setPageCounts] = useState<Record<string, number>>({})

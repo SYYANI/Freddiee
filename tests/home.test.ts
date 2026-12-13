@@ -46,6 +46,10 @@ vi.mock('../src/app/context', () => ({
     t: createTranslator(mockSnapshot.settings.appLanguage === 'zh-Hans' ? 'zh-Hans' : 'en'),
     language: mockSnapshot.settings.appLanguage === 'zh-Hans' ? 'zh-Hans' : 'en'
   }),
+  useLanguage: () => ({
+    t: createTranslator(mockSnapshot.settings.appLanguage === 'zh-Hans' ? 'zh-Hans' : 'en'),
+    language: mockSnapshot.settings.appLanguage === 'zh-Hans' ? 'zh-Hans' : 'en'
+  }),
   useT: () => createTranslator(mockSnapshot.settings.appLanguage === 'zh-Hans' ? 'zh-Hans' : 'en'),
   formatDate: (value: string) => value
 }))

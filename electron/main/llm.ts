@@ -347,7 +347,9 @@ function dedupeSources(sources: WebSearchSource[]): WebSearchSource[] {
   return sources.filter((source) => !seen.has(source.url) && Boolean(seen.add(source.url)))
 }
 
-/** Streams server-sent events, reporting the accumulated text after each delta. */
+const streamThrottleMs = 50
+
+/** Streams server-sent events, reporting the accumulated text at most every ~50ms. */
 export async function completeStreaming(request: CompletionRequest, onText: (text: string) => void): Promise<CompletionResponse> {
   const response = await send(request, true)
   if (!response.body) return complete(request)
@@ -357,6 +359,29 @@ export async function completeStreaming(request: CompletionRequest, onText: (tex
   let text = ''
   const sources: WebSearchSource[] = []
   let finalJSON: Record<string, unknown> | undefined
+  let lastEmittedAt = 0
+  let emittedLength = 0
+  let emitTimer: ReturnType<typeof setTimeout> | undefined
+
+  const emitNow = (): void => {
+    clearTimeout(emitTimer)
+    emitTimer = undefined
+    if (text.length === emittedLength) return
+    emittedLength = text.length
+    lastEmittedAt = Date.now()
+    onText(text)
+  }
+
+  const scheduleEmit = (): void => {
+    const elapsed = Date.now() - lastEmittedAt
+    if (elapsed >= streamThrottleMs && !emitTimer) {
+      emitNow()
+      return
+    }
+    if (!emitTimer) {
+      emitTimer = setTimeout(emitNow, Math.max(0, streamThrottleMs - elapsed))
+    }
+  }
 
   const handle = (data: string): void => {
     if (!data || data === '[DONE]') return
@@ -398,23 +423,29 @@ export async function completeStreaming(request: CompletionRequest, onText: (tex
     }
     if (delta) {
       text += delta
-      onText(text)
+      scheduleEmit()
     }
   }
 
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    let boundary: number
-    while ((boundary = buffer.search(/\r?\n\r?\n/)) >= 0) {
-      const chunk = buffer.slice(0, boundary)
-      buffer = buffer.slice(boundary).replace(/^\r?\n\r?\n/, '')
-      const data = chunk.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n')
-      handle(data)
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let boundary: number
+      while ((boundary = buffer.search(/\r?\n\r?\n/)) >= 0) {
+        const chunk = buffer.slice(0, boundary)
+        buffer = buffer.slice(boundary).replace(/^\r?\n\r?\n/, '')
+        const data = chunk.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n')
+        handle(data)
+      }
     }
+    if (buffer.trim()) handle(buffer.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n'))
+    emitNow()
+  } finally {
+    clearTimeout(emitTimer)
+    emitTimer = undefined
   }
-  if (buffer.trim()) handle(buffer.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n'))
   if (!text && finalJSON) return parseResponse('responses', finalJSON)
   return { text: text.trim(), sources: dedupeSources(sources) }
 }

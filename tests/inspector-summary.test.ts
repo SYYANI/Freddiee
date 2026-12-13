@@ -7,7 +7,7 @@ import { resolveItemTypes } from '../shared/library'
 import { Inspector } from '../src/main-window/Inspector'
 
 let snapshot: LibrarySnapshot
-vi.mock('../src/app/context', () => ({ useApp: () => ({ snapshot, t: (key: string) => key, language: 'en' }) }))
+vi.mock('../src/app/context', () => ({ useApp: () => ({ snapshot, t: (key: string) => key, language: 'en' }), useLanguage: () => ({ t: (key: string) => key, language: 'en' }) }))
 vi.mock('../src/writing/WritingPane', () => ({ WritingPane: () => null }))
 vi.mock('../src/ui/NoteMarkdown', () => ({ NoteMarkdown: () => null }))
 

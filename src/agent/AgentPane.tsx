@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { agentThreadGroups, type AgentCitation, type AgentOpenQuestionRef, type AgentProgress, type AgentSeedContext, type AgentSelectionSeed, type AgentState, type AgentStep, type AgentThreadGroup, type AgentThreadSummary, type AgentToolKind, type AgentTurn, type AgentWebSource } from '../../shared/agent'
 import type { Paper } from '../../shared/types'
 import { citationDestination } from '../../shared/writing'
-import { formatDate, useApp } from '../app/context'
+import { formatDate, useApp, useLanguage } from '../app/context'
 import { confirmDestructive, popupMenu } from '../app/native'
 import { EmptyState, Button, IconButton, PromptSheet, Spinner } from '../ui/controls'
 import { Icon } from '../ui/Icon'
@@ -31,7 +31,7 @@ export function AgentPane({ presentation, activePaper, wide = false, onOpenCitat
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
   onQuoteInWriting?: (citation: AgentCitation) => void
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const state = useAgentState()
   const [renaming, setRenaming] = useState<AgentThreadSummary | null>(null)
 
@@ -154,7 +154,7 @@ function Conversation({ state, presentation, activePaper, onOpenCitation, onQuot
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
   onQuoteInWriting?: (citation: AgentCitation) => void
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [draft, setDraft] = useState('')
   const composer = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -272,7 +272,7 @@ function Starter({ prompt, onClick }: { prompt: string; onClick: (prompt: string
  * context of the entry it was launched from, passages the reader collected, and the part of an
  * answer being followed up. Collected passages fold into one chip that counts them. */
 function ComposerContext({ seed }: { seed: AgentSeedContext }): JSX.Element | null {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [expanded, setExpanded] = useState(false)
   const nonEmpty = (value?: string): string | undefined => value?.trim() || undefined
   const lines = nonEmpty(seed.selectionQuote) ? [seed.selectionQuote!]
@@ -335,7 +335,7 @@ function CollectedPassages({ collected, onEmptied }: { collected: AgentSelection
 }
 
 function RemoveButton({ onClick }: { onClick: () => void }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   return (
     <button type="button" className="plain-icon" title={t('Remove')} aria-label={t('Remove')} onClick={onClick}>
       <Icon name="xmark" size={11} />
@@ -345,7 +345,7 @@ function RemoveButton({ onClick }: { onClick: () => void }): JSX.Element {
 
 /** What a question was attached to: part of an earlier answer, collected passages. */
 function TurnAttachments({ seed }: { seed?: AgentSeedContext }): JSX.Element | null {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const excerpt = seed?.followUpExcerpt?.trim()
   const collected = seed?.collectedSelections?.length ?? 0
   if (!excerpt && !collected) return null
@@ -382,7 +382,7 @@ function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
   const openLink = useCallback((destination: string, title?: string) => {
     onOpenCitation(destination, title, quotes.get(destination.split(' ')[0]) ?? title)
   }, [onOpenCitation, quotes])
-  const { t } = useApp()
+  const { t } = useLanguage()
   return (
     <section className="agent-turn">
       <TurnAttachments seed={turn.seed} />
@@ -402,7 +402,7 @@ function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
 }
 
 function Steps({ steps }: { steps: AgentStep[] }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [expanded, setExpanded] = useState(false)
   return (
     <div className="agent-steps">
@@ -428,7 +428,7 @@ function Steps({ steps }: { steps: AgentStep[] }): JSX.Element {
 }
 
 function ResolveQuestion({ question }: { question: AgentOpenQuestionRef }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   const [resolved, setResolved] = useState(false)
   return (
     <button type="button" className={`agent-resolve ${resolved ? 'resolved' : ''}`} disabled={resolved} onClick={() => {
@@ -446,7 +446,7 @@ function Citations({ turn, onOpenCitation, onQuoteInWriting }: {
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
   onQuoteInWriting?: (citation: AgentCitation) => void
 }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   // Sources the answer does not cite are only what the agent looked at; say so rather than
   // presenting them as support for the answer.
   const consultedOnly = turn.citedHandles.length === 0
@@ -502,7 +502,7 @@ function progressLabel(progress: AgentProgress | undefined, t: ReturnType<typeof
 }
 
 function LiveTurn({ state }: { state: AgentState }): JSX.Element {
-  const { t } = useApp()
+  const { t } = useLanguage()
   return (
     <section className="agent-turn live">
       {state.pendingPrompt && <div className="agent-prompt">{state.pendingPrompt}</div>}

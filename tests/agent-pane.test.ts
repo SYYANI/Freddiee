@@ -6,10 +6,14 @@ import type { AgentState, AgentThread } from '../shared/agent'
 import { citationDestination, inlineCitationMarkdown } from '../shared/writing'
 import { AgentPane } from '../src/agent/AgentPane'
 
-vi.mock('../src/app/context', () => ({
-  useApp: () => ({ snapshot: { papers: [] }, t: (key: string, ...args: unknown[]) => args.reduce<string>((text, value) => text.replace(/%(@|lld)/, String(value)), key), language: 'en' }),
-  formatDate: () => 'today'
-}))
+vi.mock('../src/app/context', () => {
+  const t = (key: string, ...args: unknown[]) => args.reduce<string>((text, value) => text.replace(/%(@|lld)/, String(value)), key)
+  return {
+    useApp: () => ({ snapshot: { papers: [] }, t, language: 'en' }),
+    useLanguage: () => ({ t, language: 'en' }),
+    formatDate: () => 'today'
+  }
+})
 
 const paperId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const cited = { handle: 's1', kind: 'passage' as const, label: 'Vaswani et al., 2017', paperTitle: 'Attention', citation: { paperId, pageIndex: 1, quotePrefix: 'Attention is all' }, quote: 'Attention is all you need, the whole passage.' }

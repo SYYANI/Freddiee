@@ -11,6 +11,14 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null)
 
+interface LanguageContextValue {
+  t: Translator
+  language: 'en' | 'zh-Hans'
+}
+
+// Kept apart from the snapshot so memoized views that only need strings skip library updates.
+const LanguageContext = createContext<LanguageContextValue | null>(null)
+
 /** Keeps a projection of the main-process library and reloads it whenever the library changes. */
 export function AppProvider({ children, fallback }: { children: ReactNode; fallback?: ReactNode }): JSX.Element {
   const [snapshot, setSnapshot] = useState<LibrarySnapshot>()
@@ -53,8 +61,15 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
     return () => query.removeEventListener('change', update)
   }, [])
 
-  if (!snapshot) return <>{fallback ?? null}</>
-  return <AppContext.Provider value={{ snapshot, reload, t, language }}>{children}</AppContext.Provider>
+  const languageValue = useMemo(() => ({ t, language }), [t, language])
+  const value = useMemo(() => (snapshot ? { snapshot, reload, t, language } : null), [snapshot, reload, t, language])
+
+  if (!value) return <>{fallback ?? null}</>
+  return (
+    <LanguageContext.Provider value={languageValue}>
+      <AppContext.Provider value={value}>{children}</AppContext.Provider>
+    </LanguageContext.Provider>
+  )
 }
 
 export function useApp(): AppContextValue {
@@ -63,8 +78,15 @@ export function useApp(): AppContextValue {
   return value
 }
 
+/** Interface strings without subscribing to library snapshots. */
+export function useLanguage(): LanguageContextValue {
+  const value = useContext(LanguageContext)
+  if (!value) throw new Error('useLanguage outside AppProvider')
+  return value
+}
+
 export function useT(): Translator {
-  return useApp().t
+  return useLanguage().t
 }
 
 export function formatDate(value: string, language: 'en' | 'zh-Hans', options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {
