@@ -119,11 +119,9 @@ function GeneralTab(): JSX.Element {
 
   return (
     <div className="settings-form">
-      <FormSection title={t('Getting Started')}>
+      <FormSection title={t('Getting Started')} plain={settings.quickSetupHidden}>
         {settings.quickSetupHidden ? (
-          <FormRow>
-            <Button onClick={() => save({ quickSetupHidden: false })}>{t('Show Guide Again')}</Button>
-          </FormRow>
+          <Button onClick={() => save({ quickSetupHidden: false })}>{t('Show Guide Again')}</Button>
         ) : (
           <GettingStarted />
         )}
@@ -618,24 +616,22 @@ function ProvidersTab(): JSX.Element {
           <FormRow stacked><FieldRow label={t('Test model')}><TextInput label={t('Test model')} value={form.testModel} onChange={(testModel) => setForm({ ...form, testModel })} /></FieldRow></FormRow>
           <FormRow stacked><FieldRow label={t('Enabled')}><Checkbox label={t('Enabled')} checked={form.isEnabled} onChange={(isEnabled) => setForm({ ...form, isEnabled })} /></FieldRow></FormRow>
         </FormSection>
-        <FormSection>
-          <FormRow stacked>
-            <div className="button-row">
-              <Button onClick={() => apply(selected)}>{t('Reset')}</Button>
-              <Button disabled={testing !== null} onClick={() => void test(false)}>{testing === 'basic' ? t('Testing...') : t('Test')}</Button>
-              <Button
-                disabled={testing !== null || form.apiStyle === 'chat-completions'}
-                title={form.apiStyle === 'chat-completions' ? t('Web search testing requires the Responses API or the Anthropic Messages API.') : t('Test server-side web search and capture its complete trace.')}
-                onClick={() => void test(true)}
-              >
-                {testing === 'search' ? t('Testing web search...') : t('Test Web Search')}
-              </Button>
-              <Button prominent onClick={() => void saveProvider()}>{t('Save')}</Button>
-            </div>
-            <StatusLabel message={status} />
-            <StatusLabel message={searchStatus} />
-          </FormRow>
-        </FormSection>
+        <div className="detail-actions">
+          <div className="button-row">
+            <Button onClick={() => apply(selected)}>{t('Reset')}</Button>
+            <Button disabled={testing !== null} onClick={() => void test(false)}>{testing === 'basic' ? t('Testing...') : t('Test')}</Button>
+            <Button
+              disabled={testing !== null || form.apiStyle === 'chat-completions'}
+              title={form.apiStyle === 'chat-completions' ? t('Web search testing requires the Responses API or the Anthropic Messages API.') : t('Test server-side web search and capture its complete trace.')}
+              onClick={() => void test(true)}
+            >
+              {testing === 'search' ? t('Testing web search...') : t('Test Web Search')}
+            </Button>
+            <Button prominent onClick={() => void saveProvider()}>{t('Save')}</Button>
+          </div>
+          <StatusLabel message={status} />
+          <StatusLabel message={searchStatus} />
+        </div>
       </div>
     </div>
   )
@@ -780,17 +776,15 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
             </Disclosure>
           </FormRow>
         </FormSection>
-        <FormSection>
-          <FormRow stacked>
-            <div className="button-row">
-              <Button onClick={() => apply(selected)}>{t('Reset')}</Button>
-              <Button disabled={testing} onClick={() => void test()}>{testing ? t('Testing...') : t('Test')}</Button>
-              <Button prominent onClick={() => void saveModel()}>{t('Save')}</Button>
-            </div>
-            {selected?.lastTestedAt && <FormNote>{t('Last tested: %@', formatDate(selected.lastTestedAt, language))}</FormNote>}
-            <StatusLabel message={status} />
-          </FormRow>
-        </FormSection>
+        <div className="detail-actions">
+          <div className="button-row">
+            <Button onClick={() => apply(selected)}>{t('Reset')}</Button>
+            <Button disabled={testing} onClick={() => void test()}>{testing ? t('Testing...') : t('Test')}</Button>
+            <Button prominent onClick={() => void saveModel()}>{t('Save')}</Button>
+          </div>
+          {selected?.lastTestedAt && <FormNote>{t('Last tested: %@', formatDate(selected.lastTestedAt, language))}</FormNote>}
+          <StatusLabel message={status} />
+        </div>
       </div>
     </div>
   )
@@ -827,7 +821,10 @@ function SyncTab(): JSX.Element {
 
   return (
     <div className="settings-form">
-      <FormSection title={<InfoLabel title={t('Library Sync')} message={t('Syncs papers, files, annotations, reading positions, and writings across your own devices. Use a separate device credential on each device; your library stays available offline. Credentials are encrypted by the operating system, and LLM API keys and device preferences are not synced. The sync server can read uploaded content.')} />}>
+      <FormSection
+        title={<InfoLabel title={t('Library Sync')} message={t('Syncs papers, files, annotations, reading positions, and writings across your own devices. Use a separate device credential on each device; your library stays available offline. Credentials are encrypted by the operating system, and LLM API keys and device preferences are not synced. The sync server can read uploaded content.')} />}
+        plain={!status.configuration}
+      >
         {status.configuration ? (
           <>
             <FormRow label={t('Server')}><span className="selectable truncate">{status.configuration.server}</span></FormRow>
@@ -843,9 +840,7 @@ function SyncTab(): JSX.Element {
             </FormRow>
           </>
         ) : (
-          <FormRow>
-            <Button prominent disabled={busy} onClick={() => void window.freddie.sync.importCredential()}>{t('Import Device Credential and Connect…')}</Button>
-          </FormRow>
+          <Button prominent disabled={busy} onClick={() => void window.freddie.sync.importCredential()}>{t('Import Device Credential and Connect…')}</Button>
         )}
       </FormSection>
 

@@ -3,12 +3,12 @@ import { popupMenu } from '../app/native'
 import { Icon } from './Icon'
 import { InfoLabel } from './InfoButton'
 
-/** A grouped form section: a title above a rounded, translucent group of rows. */
-export function FormSection({ title, children, footer }: { title?: ReactNode; children: ReactNode; footer?: ReactNode }): JSX.Element {
+/** A grouped form section: a title above a rounded, translucent group of rows (or `plain` for a lone action). */
+export function FormSection({ title, children, footer, plain }: { title?: ReactNode; children: ReactNode; footer?: ReactNode; plain?: boolean }): JSX.Element {
   return (
     <section className="form-section">
       {title && <h3 className="form-section-title">{title}</h3>}
-      <div className="form-group">{children}</div>
+      <div className={plain ? 'form-plain' : 'form-group'}>{children}</div>
       {footer && <div className="form-footer">{footer}</div>}
     </section>
   )
