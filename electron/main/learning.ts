@@ -3,7 +3,7 @@ import { appendFile, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { LearningEcho, LearningEvent, LearningOpenQuestion, LearningQuery, LearningRecall, PaperLearningRecord } from '../../shared/learning'
 import { selectLatestOpenQuestion, type HomeOpenQuestion } from '../../shared/home'
-import type { AssistantConversation, AssistantSource, Note, PdfAnnotationRecord, WritingMetadata } from '../../shared/types'
+import type { AssistantConversation, AssistantSource, HtmlAnnotationRecord, Note, PdfAnnotationRecord, WritingMetadata } from '../../shared/types'
 import type { Translator } from '../../shared/i18n'
 import { atomicWriteFile } from './files'
 import { LearningEchoIndex } from './learningEchoes'
@@ -13,6 +13,7 @@ import {
 } from './learningRecords'
 import { requestFor, type CompletionRequest, type CompletionResponse, type ResolvedRoute } from './llm'
 import type { AnnotationStore } from './annotations'
+import { HtmlAnnotationStore } from './htmlAnnotations'
 import type { AssistantService } from './assistant'
 import type { SentenceSimilarity } from './sentenceSimilarity'
 import type { FreddieStore } from './store'
@@ -70,6 +71,17 @@ export function conversationEvents(paperId: string, conversation: AssistantConve
 
 // The same ranges as native `LearningEventCollector.isCJK`, CJK punctuation and full-width forms included.
 const cjk = /[⺀-鿿豈-﫿︰-﹏＀-￯\u{20000}-\u{2FA1F}]/u
+
+/** Native `htmlAnnotationEvent`: a web page highlight is one record however many lines it covers. */
+export function htmlAnnotationEvents(paperId: string, attachmentId: string, records: HtmlAnnotationRecord[]): LearningEvent[] {
+  return records.flatMap((record) => {
+    const quote = quoteText(record.quote)
+    if (!quote) return []
+    const event = makeEvent(paperId, `html-annotation/${record.id.toUpperCase()}`, digest(quote, undefined), 'highlight', record.createdAt,
+      anchorOf({ attachmentId, htmlSelector: record.htmlSelector }))
+    return [{ ...event, quote }]
+  })
+}
 
 export function annotationEvents(paperId: string, attachmentId: string, records: PdfAnnotationRecord[]): LearningEvent[] {
   const events: LearningEvent[] = []
@@ -311,6 +323,10 @@ export class LearningService {
     const annotations: LearningEvent[] = []
     for (const attachment of this.store.attachments(paperId).filter((item) => item.kind !== 'html')) {
       annotations.push(...annotationEvents(paperId, attachment.id, await this.annotations.list(paperId, attachment.id)))
+    }
+    const htmlAnnotations = new HtmlAnnotationStore(this.store)
+    for (const attachment of this.store.attachments(paperId).filter((item) => item.kind === 'html')) {
+      annotations.push(...htmlAnnotationEvents(paperId, attachment.id, (await htmlAnnotations.list(paperId, attachment.id)).records))
     }
     return this.appendEvents([...notes, ...conversations, ...annotations], [paperId])
   }

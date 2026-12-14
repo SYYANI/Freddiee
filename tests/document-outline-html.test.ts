@@ -123,7 +123,8 @@ describe('HTML document outline', () => {
       configurable: true,
       value: {
         library: { readHTML: vi.fn(async () => '<html><body><p>Body</p></body></html>') },
-        shell: { paperBaseURL: () => 'freddie://paper/' }
+        shell: { paperBaseURL: () => 'freddie://paper/' },
+        htmlAnnotations: { list: async () => ({ records: [], writable: true }), save: async () => {} }
       }
     })
     invalidateHtmlSource('paper-scroll')

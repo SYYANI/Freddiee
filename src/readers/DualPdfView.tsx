@@ -1,4 +1,5 @@
 import type { ReaderEchoProps } from './readingFocus'
+import type { TextMarkupMenu } from './textMarkupMenu'
 import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { AssistantHistoryAnchor, NoteSelectionContext } from '../../shared/types'
 import { PdfView, type AnnotationState, type AnnotationTool, type PdfViewHandle } from './PdfView'
@@ -34,6 +35,7 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
   onAnnotationState?: (state: AnnotationState) => void
   onRequestTextNote?: (side: DualSide, pageIndex: number, point: { x: number; y: number }) => void
   onLinkActivated?: (url: string) => void
+  textMarkupMenu?: TextMarkupMenu
   handToolEnabled?: boolean
   /** Briefly outlines the pane that the shared zoom controls will affect. */
   highlightActivePane?: boolean
@@ -173,6 +175,7 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
           onOutlineLocation={props.onOutlineLocation}
           onUserScroll={() => follow('original')}
           onLinkActivated={props.onLinkActivated}
+          textMarkupMenu={props.textMarkupMenu}
           label={props.original.label}
           automaticScaling
           scalingRestoreToken={scalingRestoreToken}
@@ -208,6 +211,7 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
           onRequestTextNote={(page, point) => props.onRequestTextNote?.('translated', page, point)}
           onUserScroll={() => follow('translated')}
           onLinkActivated={props.onLinkActivated}
+          textMarkupMenu={props.textMarkupMenu}
           label={props.translated.label}
           maxPage={props.translated.maxPage}
           automaticScaling

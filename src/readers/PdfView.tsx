@@ -18,6 +18,7 @@ import { rasterPdfPage, releasePageCanvas } from './pdfRaster'
 import textLayerCSS from './pdfTextLayer.css?inline'
 import { pdfContains, pdfEventTarget, pdfSelectedLines, pdfSelection } from './pdfSelection'
 import { renderDensePdfText } from './pdfDenseText'
+import type { TextMarkupMenu } from './textMarkupMenu'
 
 export type AnnotationMode = 'browse' | 'ink' | 'textNote' | 'erase'
 
@@ -37,7 +38,8 @@ export interface PdfViewHandle {
   scrollToAnchor(anchor: ScrollAnchor): void
   zoomIn(): void
   zoomOut(): void
-  applyMarkup(type: 'highlight' | 'underline' | 'strikeOut'): boolean
+  /** Marks the selection up in `color`, or the tool's color. */
+  applyMarkup(type: 'highlight' | 'underline' | 'strikeOut', color?: string): boolean
   undo(): void
   redo(): void
   addTextNote(pageIndex: number, point: { x: number; y: number }, contents: string): void
@@ -128,6 +130,8 @@ export interface PdfViewProps extends ReaderEchoProps {
   onOutlineLocation?: (page: number, fraction: number) => void
   onUserScroll?: () => void
   onLinkActivated?: (url: string) => void
+  /** The right-click menu over a selection: markup in the tool's color, and Copy. */
+  textMarkupMenu?: TextMarkupMenu
   label?: ReactNode
   /** The last page a partial translation covers; later pages are shown as missing. */
   maxPage?: number
@@ -655,6 +659,11 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   }, [props.assistantHistory, attachmentId, renderedPages, visible, document])
 
   const lastSelection = useRef<{ range: Range; quote: string } | null>(null)
+  const textMarkupMenu = useRef(props.textMarkupMenu)
+  textMarkupMenu.current = props.textMarkupMenu
+  const toolMode = useRef(props.tool?.mode)
+  toolMode.current = props.tool?.mode
+  const applyMarkupRef = useRef<PdfViewHandle['applyMarkup']>()
   const [hasNativeSelection, setHasNativeSelection] = useState(false)
   const reportedSelection = useRef(false)
 
@@ -749,6 +758,21 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       event.clipboardData.setData('text/plain', lines.map((line) => line.text.trim()).join('\n'))
       event.preventDefault()
     }
+    const contextMenu = (event: MouseEvent): void => {
+      const menu = textMarkupMenu.current
+      const selection = pdfSelection(textRoot.current)
+      if (!menu || !textRoot.current || (toolMode.current ?? 'browse') !== 'browse' || !selection || selection.isCollapsed ||
+        !selection.rangeCount || !pdfContains(element, textRoot.current, selection.anchorNode)) return
+      const lines = pdfSelectedLines(textRoot.current, selection.getRangeAt(0))
+      const text = lines.length ? lines.map((line) => line.text.trim()).join('\n') : selection.toString().trim()
+      if (!text) return
+      event.preventDefault()
+      void menu({ position: { x: event.clientX, y: event.clientY }, canMarkUp: lines.length > 0, canRemove: false, canCopy: true }).then((choice) => {
+        if (choice?.action === 'copy') void window.freddie.shell.copyText(text)
+        if (choice?.action === 'markup') applyMarkupRef.current?.(choice.kind, choice.color)
+      })
+    }
+    element.addEventListener('contextmenu', contextMenu)
     window.document.addEventListener('copy', copy)
     window.addEventListener('pointerup', pointerReleased, true)
     window.addEventListener('pointercancel', pointerReleased, true)
@@ -763,6 +787,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       if (positionFrame !== undefined) cancelAnimationFrame(positionFrame)
       observer.disconnect()
       element.removeEventListener('scroll', updatePosition)
+      element.removeEventListener('contextmenu', contextMenu)
       window.document.removeEventListener('copy', copy)
       window.removeEventListener('pointerup', pointerReleased, true)
       window.removeEventListener('pointercancel', pointerReleased, true)
@@ -863,6 +888,33 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     return byPage
   }, [annotations])
 
+  const markupSelection: PdfViewHandle['applyMarkup'] = (type, color) => {
+    const selection = pdfSelection(textRoot.current)
+    if (!selection || selection.isCollapsed || !scroller.current) return false
+    const range = selection.getRangeAt(0)
+    const root = textRoot.current
+    if (!root) return false
+    const timestamp = new Date().toISOString()
+    const created = pdfSelectedLines(root, range).flatMap(({ pageIndex, rect, text }): PdfAnnotation[] => {
+      const page = root.querySelector(`[data-page-index="${pageIndex}"]`)
+      const box = page?.getBoundingClientRect()
+      if (!box?.width || !box.height) return []
+      return [{
+        id: crypto.randomUUID(), attachmentId, pageIndex, type,
+        color: color ?? props.tool?.color ?? '#ffd60a',
+        rects: [{ x: (rect.x - box.left) / box.width, y: (rect.y - box.top) / box.height, width: rect.width / box.width, height: rect.height / box.height }],
+        quote: text.replace(/\s+/g, ' ').trim(),
+        createdAt: timestamp
+      }]
+    })
+    if (!created.length) return false
+    commitAnnotations([...annotations, ...created])
+    selection.removeAllRanges()
+    props.onSelection?.(null)
+    return true
+  }
+  applyMarkupRef.current = markupSelection
+
   useImperativeHandle(ref, () => ({
     scrollAnchor: () => {
       const element = scroller.current
@@ -890,31 +942,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       scaleRef.current = next
       setScaling({ mode: 'manual', scale: next })
     },
-    applyMarkup: (type) => {
-      const selection = pdfSelection(textRoot.current)
-      if (!selection || selection.isCollapsed || !scroller.current) return false
-      const range = selection.getRangeAt(0)
-      const root = textRoot.current
-      if (!root) return false
-      const timestamp = new Date().toISOString()
-      const created = pdfSelectedLines(root, range).flatMap(({ pageIndex, rect, text }): PdfAnnotation[] => {
-        const page = root.querySelector(`[data-page-index="${pageIndex}"]`)
-        const box = page?.getBoundingClientRect()
-        if (!box?.width || !box.height) return []
-        return [{
-          id: crypto.randomUUID(), attachmentId, pageIndex, type,
-          color: props.tool?.color ?? '#ffd60a',
-          rects: [{ x: (rect.x - box.left) / box.width, y: (rect.y - box.top) / box.height, width: rect.width / box.width, height: rect.height / box.height }],
-          quote: text.replace(/\s+/g, ' ').trim(),
-          createdAt: timestamp
-        }]
-      })
-      if (!created.length) return false
-      commitAnnotations([...annotations, ...created])
-      selection.removeAllRanges()
-      props.onSelection?.(null)
-      return true
-    },
+    applyMarkup: markupSelection,
     undo: () => {
       const previous = history.current.undo.pop()
       if (!previous) return

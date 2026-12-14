@@ -2,13 +2,15 @@ import { invalidateHtmlSource, preparedHtml } from './htmlSource'
 import { htmlReadingBlocks, showHtmlEchoMarks } from './htmlReadingFocus'
 import type { ReaderEchoProps } from './readingFocus'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import type { AssistantHistoryAnchor, Note, NoteSelectionContext, TranslationDisplayMode } from '../../shared/types'
+import type { AssistantHistoryAnchor, HtmlAnnotationRecord, Note, NoteSelectionContext, TranslationDisplayMode } from '../../shared/types'
 import { buildMatcher, type FindRequest, type FindStatus } from './find'
 import { readerCSS } from './htmlReaderCSS'
 import { elementPath, resolveElementPath } from './htmlAnchors'
 import { headingTranslation, observeHtmlOutline, visibleHeadingTarget } from './htmlOutline'
 import type { DocumentOutlineEntry } from '../../shared/outline'
 import { bindAssistantHistory, htmlHistoryRange, type HistoryRange } from './assistantHistory'
+import { annotationsAtPoint, paintHtmlAnnotations, selectionAnnotationAnchor, type PaintedAnnotation } from './htmlAnnotations'
+import { colorPresetFor, type TextMarkupMenu } from './textMarkupMenu'
 export { elementPath, resolveElementPath } from './htmlAnchors'
 
 export interface HtmlViewHandle {
@@ -51,6 +53,8 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   regionCommand?: { action: 'undo' | 'redo' | 'restoreAll'; token: number } | null
   onRegionState?: (state: RegionEditState) => void
   onLinkActivated: (url: string) => void
+  /** The right-click menu over a selection or an annotation. */
+  textMarkupMenu?: TextMarkupMenu
 } & ReaderEchoProps>(function HtmlView(props, ref) {
   const frame = useRef<HTMLIFrameElement>(null)
   const sourceKey = JSON.stringify([props.paperId, props.attachmentId, props.createdAt, props.reloadToken])
@@ -69,6 +73,70 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
   historyActivated.current = props.onAssistantHistoryActivated
 
   const documentOf = useCallback((): Document | undefined => frame.current?.contentDocument ?? undefined, [])
+
+  // MARK: Annotations
+
+  const annotationKey = `${props.paperId}|${props.attachmentId}`
+  const [annotationFile, setAnnotationFile] = useState<{ key: string; records: HtmlAnnotationRecord[]; writable: boolean }>()
+  const annotations = annotationFile?.key === annotationKey ? annotationFile : undefined
+  const paintedAnnotations = useRef<PaintedAnnotation[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    void window.freddie.htmlAnnotations.list(props.paperId, props.attachmentId)
+      .then((file) => { if (!cancelled) setAnnotationFile({ key: annotationKey, ...file }) })
+      .catch((error) => { if (!cancelled) console.error('Unable to load HTML annotations', error) })
+    return () => { cancelled = true }
+  }, [annotationKey])
+
+  useEffect(() => {
+    const document = documentOf()
+    if (!loadedToken || !document?.body) return
+    paintedAnnotations.current = paintHtmlAnnotations(document, annotations?.records ?? [])
+  }, [annotations, loadedToken, documentOf])
+
+  const saveAnnotations = (records: HtmlAnnotationRecord[]): void => {
+    const previous = annotations
+    if (!previous?.writable) return
+    setAnnotationFile({ key: annotationKey, records, writable: true })
+    void window.freddie.htmlAnnotations.save(props.paperId, props.attachmentId, records).catch((error) => {
+      console.error('Unable to save HTML annotations', error)
+      setAnnotationFile((current) => current?.key === previous.key ? previous : current)
+    })
+  }
+
+  const showTextMarkupMenu = (event: MouseEvent, document: Document): void => {
+    const menu = props.textMarkupMenu
+    if (!menu || document.documentElement.hasAttribute('data-rp-region-editing')) return
+    const selection = document.getSelection()
+    const text = selection && !selection.isCollapsed ? selection.toString().trim() : ''
+    const writable = Boolean(annotations?.writable)
+    const anchor = text && writable ? selectionAnnotationAnchor(document) : null
+    const underPointer = writable ? annotationsAtPoint(paintedAnnotations.current, event.clientX, event.clientY) : []
+    if (!text && !underPointer.length) return
+    event.preventDefault()
+    const box = frame.current!.getBoundingClientRect()
+    void menu({
+      position: { x: box.left + event.clientX, y: box.top + event.clientY },
+      canMarkUp: Boolean(anchor),
+      canRemove: underPointer.length > 0,
+      canCopy: Boolean(text)
+    }).then((choice) => {
+      if (!choice || documentOf() !== document) return
+      const records = annotations?.records ?? []
+      if (choice.action === 'copy') void window.freddie.shell.copyText(text)
+      if (choice.action === 'remove') saveAnnotations(records.filter((record) => !underPointer.includes(record.id)))
+      if (choice.action === 'markup' && anchor) {
+        const now = new Date().toISOString()
+        saveAnnotations([...records, { id: crypto.randomUUID().toUpperCase(), kind: choice.kind, color: colorPresetFor(choice.color), ...anchor, createdAt: now, modifiedAt: now }])
+        // The selection's own paint would hide the new color.
+        document.getSelection()?.removeAllRanges()
+        props.onSelection?.(null)
+      }
+    })
+  }
+  const textMarkupMenuRef = useRef(showTextMarkupMenu)
+  textMarkupMenuRef.current = showTextMarkupMenu
 
   useEffect(() => {
     let cancelled = false
@@ -219,6 +287,9 @@ export const HtmlView = forwardRef<HtmlViewHandle, {
     window_.addEventListener('blur', pointerReleased)
     document.addEventListener('mouseup', () => { pointerReleased(); scheduleSelection() })
     document.addEventListener('keyup', scheduleSelection)
+    document.addEventListener('contextmenu', (event) => {
+      if (documentOf() === document) textMarkupMenuRef.current(event, document)
+    })
     document.addEventListener('selectionchange', () => {
       if (Date.now() < historySelectionGraceUntil.current) return
       if (document.getSelection()?.isCollapsed) {

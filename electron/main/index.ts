@@ -1,5 +1,5 @@
 import type { LearningQuery } from '../../shared/learning'
-import { annotationEvents, conversationEvents, LearningService, noteEvent, writingEvents } from './learning'
+import { annotationEvents, conversationEvents, htmlAnnotationEvents, LearningService, noteEvent, writingEvents } from './learning'
 import { workerSentenceSimilarity } from './sentenceSimilarityClient'
 import electron from 'electron'
 import type { BrowserWindowConstructorOptions, IpcMainInvokeEvent, MenuItemConstructorOptions, WebContents } from 'electron'
@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import type {
   AppSettings,
+  HtmlAnnotationRecord,
   ImportRequest,
   ImportProgress,
   LibrarySnapshot,
@@ -34,6 +35,7 @@ import { firstAttachment, resolveItemTypes } from '../../shared/library'
 import { digestFileName, makeDigestContent, makeDigestMarkdown } from '../../shared/digest'
 import { parseCitation } from '../../shared/writing'
 import { AnnotationStore } from './annotations'
+import { HtmlAnnotationStore } from './htmlAnnotations'
 import { DocumentOutlineService } from './documentOutline'
 import { PdfRasterService, parseRasterParameters } from './pdfRaster'
 import { outlineSources, type DocumentOutlineSource } from '../../shared/outline'
@@ -94,6 +96,7 @@ let translations: TranslationService
 let assistant: AssistantService
 let learning: LearningService
 let annotations: AnnotationStore
+let htmlAnnotations: HtmlAnnotationStore
 let sync: SyncController
 /** Writings with unsaved edits in an editor; sync leaves them alone until they are saved. */
 const dirtyWritings = new Map<number, Set<string>>()
@@ -128,6 +131,7 @@ app.whenReady().then(async () => {
   if (initialization.legacyApiKeyProviderId) await secrets.migrateLegacyKey(initialization.legacyApiKeyProviderId)
   writings = new WritingStore(store.writingsRoot)
   annotations = new AnnotationStore(store)
+  htmlAnnotations = new HtmlAnnotationStore(store)
   updateTranslator()
   outlines = new DocumentOutlineService(store, secrets, () => translator)
   pdfRaster = new PdfRasterService(store)
@@ -966,6 +970,11 @@ function registerIpc(): void {
   handle('annotations:save', async (_event, paperId: string, attachmentId: string, list: PdfAnnotationRecord[]) => {
     const saved = await annotations.save(requireUUID(paperId), requireUUID(attachmentId), Array.isArray(list) ? list : [])
     recordLearning(learning.record(annotationEvents(paperId, attachmentId, saved)))
+  })
+  handle('html-annotations:list', (_event, paperId: string, attachmentId: string) => htmlAnnotations.list(requireUUID(paperId), requireUUID(attachmentId)))
+  handle('html-annotations:save', async (_event, paperId: string, attachmentId: string, list: HtmlAnnotationRecord[]) => {
+    const saved = await htmlAnnotations.save(requireUUID(paperId), requireUUID(attachmentId), Array.isArray(list) ? list : [])
+    recordLearning(learning.record(htmlAnnotationEvents(paperId, attachmentId, saved)))
   })
   handle('annotations:export', async (event, paperId: string, attachmentId: string) => {
     const attachment = store.attachment(requireUUID(paperId), requireUUID(attachmentId))

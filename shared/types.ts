@@ -405,6 +405,27 @@ export interface PdfAnnotationRecord {
 }
 
 /** The reader's view of an annotation, in normalized page coordinates (0...1, origin top-left). */
+export type TextMarkupKind = 'highlight' | 'underline' | 'strikeOut'
+export type AnnotationColorPreset = 'yellow' | 'green' | 'blue' | 'red' | 'purple'
+
+/**
+ * Native `HTMLAnnotationRecord`: a highlight, underline or strikethrough on a saved web page,
+ * kept in `notes/html-annotations-{ATTACHMENT}.json`. Anchored by the path of the element
+ * where the marked text starts, the text itself (whitespace collapsed) and up to 32
+ * characters around it; drawn with CSS highlights, so `paper.html` never changes.
+ */
+export interface HtmlAnnotationRecord {
+  id: string
+  kind: TextMarkupKind
+  color: AnnotationColorPreset
+  htmlSelector: string
+  quote: string
+  prefix: string
+  suffix: string
+  createdAt: string
+  modifiedAt: string
+}
+
 export interface PdfAnnotation {
   id: string
   attachmentId: string
@@ -612,6 +633,11 @@ export interface FreddieAPI {
     saveConversation(paperId: string, conversation: AssistantConversation): Promise<void>
     deleteConversation(paperId: string, identity: string): Promise<void>
     historyAnchors(paperId: string): Promise<AssistantHistoryAnchor[]>
+  }
+  htmlAnnotations: {
+    /** `writable` is false for a file from a newer version, which is shown but never overwritten. */
+    list(paperId: string, attachmentId: string): Promise<{ records: HtmlAnnotationRecord[]; writable: boolean }>
+    save(paperId: string, attachmentId: string, records: HtmlAnnotationRecord[]): Promise<void>
   }
   annotations: {
     list(paperId: string, attachmentId: string): Promise<PdfAnnotationRecord[]>

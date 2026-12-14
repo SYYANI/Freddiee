@@ -134,6 +134,10 @@ const api: FreddieAPI = {
     deleteConversation: (paperId, identity) => invoke('assistant:delete-conversation', paperId, identity),
     historyAnchors: (paperId) => invoke('assistant:history', paperId)
   },
+  htmlAnnotations: {
+    list: (paperId, attachmentId) => invoke('html-annotations:list', paperId, attachmentId),
+    save: (paperId, attachmentId, records) => invoke('html-annotations:save', paperId, attachmentId, records)
+  },
   annotations: {
     list: (paperId, attachmentId) => invoke('annotations:list', paperId, attachmentId),
     save: (paperId, attachmentId, annotations) => invoke('annotations:save', paperId, attachmentId, annotations),

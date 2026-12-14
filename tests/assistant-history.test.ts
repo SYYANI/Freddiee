@@ -65,7 +65,8 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   api = assistantAPI()
   Object.defineProperty(window, 'freddie', { configurable: true, value: {
-    assistant: api, library: { readHTML: vi.fn(async () => ''), saveHiddenRegions: vi.fn(async () => {}) }, shell: { paperBaseURL: () => 'freddie://paper/test/' }
+    assistant: api, library: { readHTML: vi.fn(async () => ''), saveHiddenRegions: vi.fn(async () => {}) }, shell: { paperBaseURL: () => 'freddie://paper/test/' },
+    htmlAnnotations: { list: vi.fn(async () => ({ records: [], writable: true })), save: vi.fn(async () => {}) }
   } })
   container = document.createElement('div'); document.body.append(container)
   root = createRoot(container)

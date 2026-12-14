@@ -30,6 +30,7 @@ import { skippedSegmentSelector, translationMenuEntries } from './translationMen
 import { DocumentOutlinePanel } from '../readers/DocumentOutlinePanel'
 import { useDocumentOutline } from '../readers/useDocumentOutline'
 import { useAssistantHistory } from '../readers/useAssistantHistory'
+import { annotationColors, textMarkupChoice, textMarkupMenuItems, type TextMarkupMenu } from '../readers/textMarkupMenu'
 import { isUntranslatedHeading, type DocumentOutlineEntry } from '../../shared/outline'
 
 interface TranslationRun {
@@ -45,14 +46,6 @@ interface TranslationRun {
   logPath?: string
   kind?: 'html' | 'latex' | 'scan' | 'babeldoc'
 }
-
-const annotationColors: Array<{ id: string; title: string; color: string }> = [
-  { id: 'yellow', title: 'Yellow', color: '#ffd60a' },
-  { id: 'green', title: 'Green', color: '#34c759' },
-  { id: 'blue', title: 'Blue', color: '#0a84ff' },
-  { id: 'red', title: 'Red', color: '#ff3b30' },
-  { id: 'purple', title: 'Purple', color: '#af52de' }
-]
 
 export interface ReaderPaneProps {
   paper?: Paper
@@ -196,6 +189,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const dismissTimer = useRef<ReturnType<typeof setTimeout>>()
   const [regionEditing, setRegionEditing] = useState(false)
   useSyncReaderActivity(paper?.id, regionEditing || tool.mode !== 'browse')
+  // Right-click over a selection or a web page annotation; a color picked there becomes the tool's color.
+  const textMarkupMenu = useCallback<TextMarkupMenu>(async (request) => {
+    const choice = textMarkupChoice(await popupMenu(textMarkupMenuItems(t, tool.color, request), request.position), tool.color)
+    if (choice?.action === 'markup' && choice.color !== tool.color) setTool((current) => ({ ...current, color: choice.color }))
+    return choice
+  }, [t, tool.color])
   const [regionState, setRegionState] = useState<RegionEditState>({ hiddenCount: 0, canUndo: false, canRedo: false })
   const [regionCommand, setRegionCommand] = useState<{ action: 'undo' | 'redo' | 'restoreAll'; token: number } | null>(null)
   const [exportingPDF, setExportingPDF] = useState(false)
@@ -920,6 +919,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           regionCommand={regionCommand}
           onRegionState={setRegionState}
           onLinkActivated={props.onArxivLink}
+          textMarkupMenu={textMarkupMenu}
         />
       )
     }
@@ -963,6 +963,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           onAnnotationState={setAnnotationState}
           onRequestTextNote={(side, page, point) => setPendingTextNote({ side, pageIndex: page, point })}
           onLinkActivated={props.onArxivLink}
+          textMarkupMenu={textMarkupMenu}
           handToolEnabled={settings.pdfHandToolEnabled}
           highlightActivePane={zoomPreview}
         />
@@ -1005,6 +1006,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
         focusNoteId={props.sidenoteFocusId}
         onSidenoteFocusHandled={props.onSidenoteFocusHandled}
         onLinkActivated={props.onArxivLink}
+        textMarkupMenu={textMarkupMenu}
         label={readerMode === 'translatedPDF' ? readerLabel(t('Translation')) : sourceReaderLabel()}
         maxPage={readerMode === 'translatedPDF' && partial ? translated?.translatedLastPage : undefined}
         handToolEnabled={settings.pdfHandToolEnabled}
