@@ -122,6 +122,7 @@ describe('HTML reader layout changes', () => {
   it('keeps the selected display mode when pinning Contents resizes an already loaded frame', async () => {
     Object.defineProperty(window, 'freddie', { configurable: true, value: {
       library: { readHTML: vi.fn(async () => '<html><head></head><body><h2>Methods</h2></body></html>') },
+      htmlAnnotations: { list: async () => ({ records: [], writable: true }), save: async () => {} },
       shell: { paperBaseURL: () => 'freddie://paper/test/' }
     } })
     const contentDocument = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentDocument')!.get!
