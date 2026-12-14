@@ -13,6 +13,7 @@ import { useSyncReaderActivity } from '../app/syncActivity'
 import { alertError, errorText, messageBox, popupMenu } from '../app/native'
 import { Button, IconButton, PromptSheet, SegmentedPicker, Toast, ToolbarGroup, UnavailableView } from '../ui/controls'
 import { Icon } from '../ui/Icon'
+import { usePresence } from '../ui/presence'
 import { PdfView, type AnnotationState, type AnnotationTool, type PdfViewHandle } from '../readers/PdfView'
 import { DualPdfView, type DualSide } from '../readers/DualPdfView'
 import { HtmlView, type RegionEditState } from '../readers/HtmlView'
@@ -181,6 +182,8 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [pendingTextNote, setPendingTextNote] = useState<{ side?: DualSide; pageIndex: number; point: { x: number; y: number } } | null>(null)
   const [selectionGesture, setSelectionGesture] = useState(false)
   const [assistantSelection, setAssistantSelection] = useState<NoteSelectionContext | null>(null)
+  // The assistant stays on screen for its exit animation after the selection is dismissed.
+  const shownAssistant = usePresence(assistantSelection?.quote.trim() ? assistantSelection : null, 260)
   // Only the translation bubble reads the selection's position, so scrolling does not re-render the pane.
   const updateSelectionPosition = useCallback((attachmentId: string, rect: NoteSelectionContext['rect']) => {
     selectionAnchorStore.set({ attachmentId, rect })
@@ -1174,11 +1177,12 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           {paper && fan && <EchoFan echoes={echoGroups.get(fan.id) ?? []} anchor={fan.rect}
             paperId={paper.id} onClose={closeFan} onOpened={props.onEchoesOpened}
             onOpenCitation={(...args) => { closeFan(); props.onOpenCitation(...args) }} onQuote={props.onQuoteEcho} onAskAgent={props.onAskAgentAboutEchoes} />}
-          {paper && assistantSelection && assistantSelection.quote.trim() && (
+          {paper && shownAssistant.value && (
             <SelectionAssistant
-              key={JSON.stringify([paper.id, assistantHistoryOpenToken, selectionIdentity(assistantSelection)])}
+              key={JSON.stringify([paper.id, assistantHistoryOpenToken, selectionIdentity(shownAssistant.value)])}
               paperId={paper.id}
-              selection={assistantSelection}
+              selection={shownAssistant.value}
+              leaving={shownAssistant.leaving}
               conversationIdentity={assistantHistoryIdentity}
               autoAction={autoAction}
               language={settings.targetLanguage}

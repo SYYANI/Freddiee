@@ -14,9 +14,11 @@ export function selectionIdentity(selection: NoteSelectionContext): string {
   return JSON.stringify([selection.attachmentId, selection.pageIndex, selection.htmlSelector, quote])
 }
 
-export function SelectionAssistant({ paperId, selection, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation, onAskAgent, onCollectForAgent }: {
+export function SelectionAssistant({ paperId, selection, leaving = false, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation, onAskAgent, onCollectForAgent }: {
   paperId: string
   selection: NoteSelectionContext
+  /** The selection was dismissed: play the exit animation and ignore input until it unmounts. */
+  leaving?: boolean
   conversationIdentity?: string
   autoAction?: 'translate' | 'gloss'
   language?: string
@@ -267,9 +269,9 @@ export function SelectionAssistant({ paperId, selection, conversationIdentity, a
 
   return (
     <>
-    {restored && !hasConversation && !interacted && autoAction === 'translate' && language && model && container &&
+    {!leaving && restored && !hasConversation && !interacted && autoAction === 'translate' && language && model && container &&
       <QuickTranslationBubble paperId={paperId} selection={selection} language={language} model={model} container={container} />}
-    <div className="selection-assistant" onPointerDown={() => { setInteracted(true); onInteraction() }}>
+    <div className={leaving ? 'selection-assistant leaving' : 'selection-assistant'} aria-hidden={leaving || undefined} onPointerDown={() => { setInteracted(true); onInteraction() }}>
       {action && (
         <div className="assistant-card assistant-material" style={size ? { width: size.width, height: size.height } : undefined}>
           <div className="resize-corner tl" onPointerDown={(event) => beginResize(event, 'tl')} title={t('Resize AI window')} />

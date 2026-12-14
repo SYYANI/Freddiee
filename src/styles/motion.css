@@ -19,6 +19,11 @@
     to { opacity: 1; }
   }
 
+  @keyframes selection-assistant-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
   /* Sidebar and Inspector open and close without sliding. */
   .main-window {
     --sidebar-transition: 0s linear;

@@ -131,7 +131,8 @@
   align-items: center;
   gap: 10px;
   pointer-events: none;
-  animation: rise-in 0.18s ease-out;
+  /* Same 12px rise as native, on one ease-in-out curve both ways so dismissal is visible too. */
+  animation: rise-in 0.26s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .has-bottom-overlay .selection-assistant {
@@ -140,6 +141,19 @@
 
 .selection-assistant > * {
   pointer-events: auto;
+}
+
+.selection-assistant.leaving {
+  animation: selection-assistant-out 0.26s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.selection-assistant.leaving > * {
+  pointer-events: none;
+}
+
+@keyframes selection-assistant-out {
+  from { transform: none; opacity: 1; }
+  to { transform: translateY(12px); opacity: 0; }
 }
 
 .assistant-material {
