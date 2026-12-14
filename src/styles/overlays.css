@@ -167,6 +167,7 @@ html[data-effects="reduced"] .assistant-material {
 }
 
 .assistant-actions {
+  position: relative;
   display: flex;
   max-width: 100%;
   flex-wrap: wrap;
@@ -178,8 +179,8 @@ html[data-effects="reduced"] .assistant-material {
 }
 
 .circle-button {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -189,13 +190,21 @@ html[data-effects="reduced"] .assistant-material {
   justify-content: center;
 }
 
-.assistant-actions .circle-button:has(span) {
-  width: auto;
-  gap: 4px;
-  padding-inline: 8px;
-  border-radius: 999px;
+.assistant-hint {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: var(--center);
+  /* Keep the first and last labels inside the bar's horizontal bounds. */
+  transform: translateX(clamp(calc(0px - var(--center)), -50%, calc(var(--bar-width) - var(--center) - 100%)));
+  transition: left 140ms ease-out, transform 140ms ease-out;
+  padding: 5px 9px;
+  border-radius: var(--radius-control);
+  background: var(--action);
+  color: white;
   font-size: var(--font-size-footnote);
+  font-weight: 500;
   white-space: nowrap;
+  pointer-events: none;
 }
 
 @media (pointer: coarse) {

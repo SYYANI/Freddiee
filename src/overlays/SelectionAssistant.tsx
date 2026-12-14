@@ -389,37 +389,68 @@ export function SelectionAssistant({ paperId, selection, leaving = false, conver
           </button>
         </div>
       ) : (
-        <div className="assistant-actions assistant-material">
-          <CircleButton icon="sparkles" text={t('Explain')} title={t('Explain Selected Text')} disabled={working} onClick={() => start('explain')} />
-          <CircleButton icon="bubble.left" title={t('Ask AI About Selected Text')} disabled={working} onClick={() => start('ask')} />
-          <CircleButton icon="translate" text={t('Translate')} title={t('Translate Selected Text')} disabled={working} onClick={() => start('translate')} />
-          {onAskAgent && <CircleButton icon="sparkles.rectangle.stack" text={t('Ask Agent')}
-            title={onCollectForAgent ? t('Ask Agent (Option-click to set the passage aside for your next question)') : t('Ask Agent')}
+        <SelectionActions>
+          <CircleButton icon="sparkles" label={t('Explain')} description={t('Explain Selected Text')} disabled={working} onClick={() => start('explain')} />
+          <CircleButton icon="bubble.left" label={t('Ask AI')} description={t('Ask AI About Selected Text')} disabled={working} onClick={() => start('ask')} />
+          <CircleButton icon="translate" label={t('Translate')} description={t('Translate Selected Text')} disabled={working} onClick={() => start('translate')} />
+          {onAskAgent && <CircleButton icon="sparkles.rectangle.stack" label={t('Ask Agent')}
+            description={onCollectForAgent ? t('Ask Agent (Option-click to set the passage aside for your next question)') : t('Ask Agent')}
             onClick={(event) => {
               if (event.altKey && onCollectForAgent) onCollectForAgent(selection)
               else onAskAgent(selection)
             }} />}
-          {onCollectForAgent && <CircleButton icon="plus" text={t('Add to Context')} title={t('Add to Context')}
+          {onCollectForAgent && <CircleButton icon="plus" label={t('Add to Context')}
             onClick={() => onCollectForAgent(selection)} />}
           {onQuoteInWriting && (
             <>
               <span className="assistant-divider" />
-              <CircleButton icon="text.quote" title={t('Quote in Writing (Option-click to add only the citation)')} onClick={(event) => onQuoteInWriting(selection, event.altKey)} />
+              <CircleButton icon="text.quote" label={t('Quote in Writing')} description={t('Quote in Writing (Option-click to add only the citation)')} onClick={(event) => onQuoteInWriting(selection, event.altKey)} />
             </>
           )}
           <button type="button" className="assistant-dismiss" aria-label={t('Close')} onClick={onDismiss} hidden />
-        </div>
+        </SelectionActions>
       )}
     </div>
     </>
   )
 }
 
-function CircleButton({ icon, text, title, disabled, onClick }: { icon: string; text?: string; title: string; disabled?: boolean; onClick: (event: React.MouseEvent) => void }): JSX.Element {
+function SelectionActions({ children }: { children: React.ReactNode }): JSX.Element {
+  const [hovered, setHovered] = useState<HTMLButtonElement | null>(null)
+  const [focused, setFocused] = useState<HTMLButtonElement | null>(null)
+  const active = hovered ?? focused
+
   return (
-    <button type="button" className="circle-button" title={title} aria-label={title} disabled={disabled} onClick={onClick}>
-      <Icon name={icon} size={16} weight={1.9} />
-      {text && <span>{text}</span>}
+    <div className="assistant-actions assistant-material"
+      onPointerOver={(event) => {
+        if (event.pointerType === 'touch') return
+        const button = (event.target as Element).closest<HTMLButtonElement>('button')
+        if (button) setHovered(button.disabled ? null : button)
+      }}
+      onPointerLeave={() => setHovered(null)}
+      onFocus={(event) => {
+        if (event.target instanceof HTMLButtonElement && event.target.matches(':focus-visible')) {
+          setHovered(null)
+          setFocused(event.target)
+        }
+      }}
+      onBlur={() => setFocused(null)}
+    >
+      {children}
+      {active && !active.disabled && (
+        <span className="assistant-hint" aria-hidden="true" style={{
+          '--center': `${active.offsetLeft + active.offsetWidth / 2}px`,
+          '--bar-width': `${active.parentElement?.clientWidth ?? 0}px`
+        } as React.CSSProperties}>{active.getAttribute('aria-label')}</span>
+      )}
+    </div>
+  )
+}
+
+function CircleButton({ icon, label, description, disabled, onClick }: { icon: string; label: string; description?: string; disabled?: boolean; onClick: (event: React.MouseEvent) => void }): JSX.Element {
+  return (
+    <button type="button" className="circle-button" aria-label={label} aria-description={description} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} size={17} weight={1.9} />
     </button>
   )
 }

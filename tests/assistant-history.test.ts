@@ -355,6 +355,37 @@ describe('history loading', () => {
 })
 
 const overlayProps = () => ({ paperId: 'paper', selection: anchor().selection, onInteraction: vi.fn(), onDismiss: vi.fn(), onSaveNote: vi.fn(), onSourceActivated: vi.fn() })
+
+it('moves one short hint between selection icons without changing their actions', async () => {
+  const props = { ...overlayProps(), onAskAgent: vi.fn(), onCollectForAgent: vi.fn(), onQuoteInWriting: vi.fn() }
+  await act(async () => root.render(createElement(SelectionAssistant, props)))
+  const bar = container.querySelector('.assistant-actions')!
+  const buttons = Array.from(bar.querySelectorAll<HTMLButtonElement>('button:not([hidden])'))
+  expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual([
+    'Explain', 'Ask AI', 'Translate', 'Ask Agent', 'Add to Context', 'Quote in Writing'
+  ])
+  expect(bar.textContent).toBe('')
+  expect(bar.querySelector('[title]')).toBeNull()
+  const hover = async (index: number) => act(async () => {
+    buttons[index].dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+  })
+  await hover(0)
+  const hint = bar.querySelector('.assistant-hint')
+  expect(hint?.textContent).toBe('Explain')
+  await hover(5)
+  expect(bar.querySelector('.assistant-hint')).toBe(hint)
+  expect(hint?.textContent).toBe('Quote in Writing')
+  await act(async () => { bar.dispatchEvent(new MouseEvent('pointerout', { bubbles: true })) })
+  expect(bar.querySelector('.assistant-hint')).toBeNull()
+  await act(async () => { buttons[2].focus() })
+  expect(bar.querySelector('.assistant-hint')?.textContent).toBe('Translate')
+  await act(async () => { buttons[2].blur() })
+  expect(bar.querySelector('.assistant-hint')).toBeNull()
+  await act(async () => { buttons[3].dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true })) })
+  expect(props.onCollectForAgent).toHaveBeenCalledWith(props.selection)
+  expect(props.onAskAgent).not.toHaveBeenCalled()
+})
+
 describe('restoring and saving conversations', () => {
   it('restores the archive identity without calling AI, including after closing and reopening', async () => {
     api.conversation.mockResolvedValue(snapshot('stored-id'))
@@ -374,7 +405,7 @@ describe('restoring and saving conversations', () => {
     const saved = deferred<void>(), refreshed = vi.fn()
     api.saveConversation.mockReturnValue(saved.promise)
     await act(async () => root.render(createElement(StrictMode, null, createElement(SelectionAssistant, { ...overlayProps(), onConversationSaved: refreshed }))))
-    await act(async () => { container.querySelector('[title="Explain Selected Text"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await act(async () => { container.querySelector('[aria-label="Explain"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     const request = api.run.mock.calls[0][0] as { requestId: string }
     await act(async () => listener({ requestId: request.requestId, type: 'done', text: 'A new explanation.' }))
     expect(api.saveConversation).toHaveBeenCalledTimes(1)
@@ -388,7 +419,7 @@ describe('restoring and saving conversations', () => {
     const loaded = deferred<AssistantConversation | null>()
     api.conversation.mockReturnValue(loaded.promise)
     await act(async () => root.render(createElement(SelectionAssistant, overlayProps())))
-    await act(async () => { container.querySelector('[title="Explain Selected Text"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await act(async () => { container.querySelector('[aria-label="Explain"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     await act(async () => loaded.resolve(snapshot()))
     expect(container.textContent).not.toContain('Previously generated explanation.')
     const request = api.run.mock.calls[0][0] as { requestId: string }

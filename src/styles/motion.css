@@ -4,6 +4,8 @@
  * spinners and progress bars stay. Imported last so these win over each file's rules.
  */
 @media (prefers-reduced-motion: reduce) {
+  .assistant-hint { transition: none; }
+
   @keyframes sheet-in {
     from { opacity: 0; }
     to { opacity: 1; }
