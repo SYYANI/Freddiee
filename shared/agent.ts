@@ -1,5 +1,5 @@
 import type { PaperCitation } from './writing'
-import { inlineCitationMarkdown } from './writing'
+import { citationDestination, inlineCitationMarkdown, parseCitation } from './writing'
 
 // The research agent, a port of native Freddie's `ResearchAgent*` types: a read-only
 // assistant that answers across the library and cites only passages its tools read.
@@ -339,6 +339,62 @@ export function verifyCitations(rawText: string, registry: AgentCitation[]): Ver
     orderedCitations: [...cited.map((handle) => byHandle.get(handle.toLowerCase())!), ...registry.filter((entry) => !citedSet.has(entry.handle))],
     strippedLinkCount
   }
+}
+
+/** Query item that marks a display-only citation chip link (see `renderCitationChips`). */
+export const citationChipQueryItem = 'rpCite'
+
+export interface RenderedCitationChips {
+  markdown: string
+  /** Chip number by `citationDestination`. */
+  numbers: Map<string, number>
+}
+
+/** `[label](readpaper://… "title")`: group 1 is the label, group 2 the destination. */
+const chipSourceLink = String.raw`\[((?:[^\[\]\\]|\\.)*)\]\(\s*<?(readpaper://[^\s)>]*)>?(?:\s+"(?:[^"\\]|\\.)*")?\s*\)`
+
+/**
+ * How an answer's citations are shown, as native `ResearchAgentCitationChips`: each
+ * `[Author, p. 4](readpaper://…)` link from `verifyCitations` becomes a small numbered chip,
+ * so a sentence carries "1" instead of a full author and page label that wraps across lines.
+ * The stored answer keeps the label links (they read well when copied or shown to the model
+ * again); this runs only for display.
+ *
+ * Numbers go by place in the library: links to the same paper, attachment, page and anchor
+ * share a number, and repeats of one number with only spaces between them collapse to one
+ * chip. The source cards under the answer use the same numbers. A chip is
+ * `[N](destination&rpCite=N "label")`; the label becomes its tooltip.
+ */
+export function renderCitationChips(markdown: string): RenderedCitationChips {
+  const numbers = new Map<string, number>()
+  let result = ''
+  let cursor = 0
+  let previousChip: number | undefined
+  for (const match of markdown.matchAll(new RegExp(chipSourceLink, 'gi'))) {
+    const start = match.index ?? 0
+    const between = markdown.slice(cursor, start)
+    cursor = start + match[0].length
+    const citation = parseCitation(match[2])
+    if (!citation) {
+      result += between + match[0]
+      previousChip = undefined
+      continue
+    }
+    const key = citationDestination(citation)
+    let number = numbers.get(key)
+    if (number === undefined) {
+      number = numbers.size + 1
+      numbers.set(key, number)
+    }
+    if (previousChip === number && /^[ \t]*$/.test(between)) continue
+    const label = match[1].replace(/\\(.)/g, '$1')
+    const separator = key.includes('?') ? '&' : '?'
+    const title = label.replace(/(["\\])/g, '\\$1')
+    result += `${between}[${number}](${key}${separator}${citationChipQueryItem}=${number} "${title}")`
+    previousChip = number
+  }
+  if (!numbers.size) return { markdown, numbers }
+  return { markdown: result + markdown.slice(cursor), numbers }
 }
 
 /** An earlier turn's answer as the model may see it again: its handles belonged to that turn

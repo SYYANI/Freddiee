@@ -64,11 +64,17 @@ it('shows a grounded turn whose citation links open the whole cited passage', as
   const { onOpenCitation, onQuoteInWriting } = await render()
   expect(container.querySelector('.agent-prompt')?.textContent).toBe('How does attention scale?')
   expect(container.querySelector('.agent-warning')?.textContent).toBe('Planning stopped.')
-  // react-markdown keeps the readpaper:// link only because the pane allows it.
-  const link = container.querySelector<HTMLAnchorElement>('.agent-answer a.citation-link')!
-  expect(link.getAttribute('href')).toBe(citationDestination(cited.citation))
+  // react-markdown keeps the readpaper:// link only because the pane allows it. The citation
+  // shows as a numbered chip whose tooltip is the author and page label.
+  const link = container.querySelector<HTMLAnchorElement>('.agent-answer a.citation-chip')!
+  expect(link.dataset.number).toBe('1')
+  expect(link.title).toBe('Vaswani et al., 2017')
+  expect(link.getAttribute('href')).toBe(`${citationDestination(cited.citation)}&rpCite=1`)
+  // The number is drawn by CSS; the text keeps the label for copying.
+  expect(container.querySelector('.agent-answer')?.textContent).toBe('Quadratically (Vaswani et al., 2017).')
   await act(async () => link.click())
-  expect(onOpenCitation).toHaveBeenLastCalledWith(citationDestination(cited.citation), 'Attention is all', cited.quote)
+  expect(onOpenCitation).toHaveBeenLastCalledWith(citationDestination(cited.citation), undefined, cited.quote)
+  expect(container.querySelector('.agent-citation-number')?.textContent).toBe('1')
   await act(async () => container.querySelector<HTMLButtonElement>('.agent-citation-open')!.click())
   expect(onOpenCitation).toHaveBeenLastCalledWith(citationDestination(cited.citation), undefined, cited.quote)
   await act(async () => container.querySelector<HTMLButtonElement>('.agent-citation .plain-icon')!.click())
@@ -162,7 +168,7 @@ it('follows up on the part of an answer the reader selected, and shows it above 
   window.getSelection()!.addRange(range)
   await act(async () => { answer.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 })) })
   expect(popupMenu).toHaveBeenCalledWith([{ id: 'copy', label: 'Copy' }, { type: 'separator' }, { id: 'follow-up', label: 'Follow Up on This' }], { x: 10, y: 20 })
-  expect(agent.followUp).toHaveBeenCalledWith('Quadratically Vaswani et al., 2017.')
+  expect(agent.followUp).toHaveBeenCalledWith('Quadratically (Vaswani et al., 2017).')
 
   // Without a selection the menu stays out of the way.
   window.getSelection()!.removeAllRanges()

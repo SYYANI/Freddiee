@@ -153,6 +153,51 @@
   text-decoration: underline;
 }
 
+/* Research Agent citation chips (`renderCitationChips`), as native `ReadPaperMarkdownStyle`. */
+.agent-answer .citation-chip,
+.agent-citation-number {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: var(--radius-small);
+  background: var(--secondary-fill);
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.agent-answer .citation-chip {
+  position: relative;
+  margin: 0 1px;
+  vertical-align: 0.05em;
+}
+
+/* The number is not part of the text, so a copied selection carries the label instead. */
+.agent-answer .citation-chip::before {
+  content: attr(data-number);
+}
+
+.agent-answer .citation-chip-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.agent-answer .citation-chip:hover {
+  background: var(--secondary-fill-hover);
+}
+
+.agent-citation-number {
+  flex: none;
+  align-self: center;
+}
+
 .agent-steps-toggle {
   display: inline-flex;
   align-items: center;

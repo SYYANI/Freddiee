@@ -3,11 +3,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it } from 'vitest'
-import { agentThreadGroups, defaultThreadTitle, hasExplicitExternalIntent, maxCollectedSelections, neutralizeHandles, stripPaperLinks, threadSummary, verifyCitations, type AgentCitation, type AgentState, type AgentThreadSummary } from '../shared/agent'
+import { agentThreadGroups, defaultThreadTitle, hasExplicitExternalIntent, maxCollectedSelections, neutralizeHandles, renderCitationChips, stripPaperLinks, threadSummary, verifyCitations, type AgentCitation, type AgentState, type AgentThreadSummary } from '../shared/agent'
 import { looksLikeAgentQuestion, submitsToAgent } from '../shared/home'
 import type { LearningEvent, PaperLearningRecord } from '../shared/learning'
 import type { Attachment, Paper } from '../shared/types'
-import { citationDestination } from '../shared/writing'
+import { citationDestination, inlineCitationMarkdown } from '../shared/writing'
 import { AgentService, decodePlan, plannerMaxTokens, runAgentTurn, sanitizeAgentLaunch, sanitizeAgentSelection, type AgentModel } from '../electron/main/agent'
 import { AgentStore } from '../electron/main/agentStore'
 import { AgentCitationRegistry, AgentToolkit, memoryMatchScore, PassageIndexStore, type AgentToolExecutor, type AgentToolkitDependencies } from '../electron/main/agentToolkit'
@@ -68,6 +68,31 @@ describe('citation grounding', () => {
   it('turns an earlier turn’s handles into labels before the model sees them again', () => {
     expect(neutralizeHandles('As shown [s1], and [s7].', [citation()])).toBe('As shown (Vaswani et al., 2017, p. 2), and.')
     expect(stripPaperLinks('[x](readpaper://paper/abc)').text).toBe('x')
+  })
+})
+
+describe('citation chips', () => {
+  it('numbers citations by place, collapses repeats and keeps the label as the title', () => {
+    const page47 = { paperId: ids.paperA, pageIndex: 46, quotePrefix: 'x is shifted' }
+    const page47Again = { paperId: ids.paperA, pageIndex: 46, quotePrefix: 'another passage' }
+    const page48 = { paperId: ids.paperA, pageIndex: 47, quotePrefix: 'two tensors' }
+    const whole = { paperId: ids.paperB }
+    const markdown = 'Targets shift right ' + inlineCitationMarkdown('塞巴斯蒂安·拉施卡, p. 47', page47) + ' '
+      + inlineCitationMarkdown('塞巴斯蒂安·拉施卡, p. 47', page47Again) + '. Two tensors ' + inlineCitationMarkdown('Raschka, p. 48', page48)
+      + ' ' + inlineCitationMarkdown('Other "quoted"', whole) + '; again ' + inlineCitationMarkdown('Raschka [ed.], p. 47', page47) + '.'
+
+    const rendered = renderCitationChips(markdown)
+
+    expect(rendered.numbers.get(citationDestination(page47))).toBe(1)
+    expect(rendered.numbers.get(citationDestination(page48))).toBe(2)
+    expect(rendered.numbers.get(citationDestination(whole))).toBe(3)
+    expect(rendered.markdown).toBe(
+      `Targets shift right [1](${citationDestination(page47)}&rpCite=1 "塞巴斯蒂安·拉施卡, p. 47"). `
+      + `Two tensors [2](${citationDestination(page48)}&rpCite=2 "Raschka, p. 48") `
+      + `[3](${citationDestination(whole)}?rpCite=3 "Other \\"quoted\\""); `
+      + `again [1](${citationDestination(page47)}&rpCite=1 "Raschka [ed.], p. 47").`
+    )
+    expect(renderCitationChips('No citations [here](https://example.org).').markdown).toBe('No citations [here](https://example.org).')
   })
 })
 

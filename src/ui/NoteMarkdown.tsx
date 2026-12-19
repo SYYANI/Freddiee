@@ -3,6 +3,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { memo, useMemo, type AnchorHTMLAttributes } from 'react'
+import { citationChipQueryItem } from '../../shared/agent'
 
 type CitationHandler = (destination: string, title?: string) => void
 
@@ -14,19 +15,26 @@ const keepCitationURL = (url: string): string => /^readpaper:\/\//i.test(url) ? 
 function linkComponent(onCitation?: CitationHandler) {
   return function Link({ href, title, children, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>): JSX.Element {
     const citation = Boolean(href && /^readpaper:/i.test(href))
+    // A Research Agent chip (`renderCitationChips`): its title is the author and page label.
+    // The number is drawn from `data-number`, and the label stays in the text, visually
+    // hidden, so copying or following up on a selection reads "(Vaswani et al., 2017)", not "1".
+    const chipNumber = citation ? new RegExp(`[?&]${citationChipQueryItem}=(\\d+)`).exec(href ?? '')?.[1] : undefined
+    const chip = chipNumber !== undefined
     return (
       <a
         {...rest}
         href={href}
-        title={citation ? undefined : title}
-        className={citation ? 'citation-link' : undefined}
+        title={chip ? title : citation ? undefined : title}
+        aria-label={chip ? title : undefined}
+        className={chip ? 'citation-chip' : citation ? 'citation-link' : undefined}
+        data-number={chipNumber}
         onClick={(event) => {
           event.preventDefault()
-          if (href && citation) onCitation?.(href, title)
+          if (href && citation) onCitation?.(href, chip ? undefined : title)
           else if (href && /^https?:/i.test(href)) void window.freddie.shell.openExternal(href)
         }}
       >
-        {children}
+        {chip ? <span className="citation-chip-text">{title ? `(${title})` : children}</span> : children}
       </a>
     )
   }

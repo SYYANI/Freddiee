@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { agentThreadGroups, type AgentCitation, type AgentOpenQuestionRef, type AgentProgress, type AgentSeedContext, type AgentSelectionSeed, type AgentState, type AgentStep, type AgentThreadGroup, type AgentThreadSummary, type AgentToolKind, type AgentTurn, type AgentWebSource } from '../../shared/agent'
+import { agentThreadGroups, renderCitationChips, type AgentCitation, type AgentOpenQuestionRef, type AgentProgress, type AgentSeedContext, type AgentSelectionSeed, type AgentState, type AgentStep, type AgentThreadGroup, type AgentThreadSummary, type AgentToolKind, type AgentTurn, type AgentWebSource } from '../../shared/agent'
 import type { Paper } from '../../shared/types'
-import { citationDestination } from '../../shared/writing'
+import { citationDestination, parseCitation } from '../../shared/writing'
 import { formatDate, useApp, useLanguage } from '../app/context'
 import { confirmDestructive, popupMenu } from '../app/native'
 import { EmptyState, Button, IconButton, PromptSheet, Spinner } from '../ui/controls'
@@ -224,7 +224,7 @@ function Conversation({ state, presentation, activePaper, onOpenCitation, onQuot
               </div>
             </div>
           )}
-          {state.running && <LiveTurn state={state} />}
+          {state.running && <LiveTurn state={state} onOpenCitation={onOpenCitation} />}
           {state.error && (
             <div className="agent-error" role="alert">
               <span className="selectable">{state.error}</span>
@@ -372,6 +372,14 @@ async function answerContextMenu(event: React.MouseEvent<HTMLElement>, t: Return
   if (choice === 'follow-up') await window.freddie.agent.followUp(text)
 }
 
+/** A citation link's destination without the chip query item or a title, as the turn's
+ * citations are keyed. */
+function plainDestination(destination: string): string {
+  const link = destination.split(' ')[0]
+  const parsed = parseCitation(link)
+  return parsed ? citationDestination(parsed) : link
+}
+
 function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
   turn: AgentTurn
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
@@ -380,8 +388,10 @@ function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
   // A link opens at the whole passage behind it, not only the start in its title.
   const quotes = useMemo(() => new Map(turn.citations.map((item) => [citationDestination(item.citation), item.quote])), [turn.citations])
   const openLink = useCallback((destination: string, title?: string) => {
-    onOpenCitation(destination, title, quotes.get(destination.split(' ')[0]) ?? title)
+    const plain = plainDestination(destination)
+    onOpenCitation(plain, title, quotes.get(plain) ?? title)
   }, [onOpenCitation, quotes])
+  const rendered = useMemo(() => renderCitationChips(turn.answerMarkdown), [turn.answerMarkdown])
   const { t } = useLanguage()
   return (
     <section className="agent-turn">
@@ -390,12 +400,12 @@ function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
       {turn.steps.length > 0 && <Steps steps={turn.steps} />}
       {turn.answerMarkdown && (
         <div onContextMenu={(event) => void answerContextMenu(event, t)}>
-          <NoteMarkdown markdown={turn.answerMarkdown} className="agent-answer selectable" onCitation={openLink} />
+          <NoteMarkdown markdown={rendered.markdown} className="agent-answer selectable" onCitation={openLink} />
         </div>
       )}
       {turn.warnings.map((warning, index) => <div key={index} className="agent-warning">{warning}</div>)}
       {turn.openQuestionRef && <ResolveQuestion question={turn.openQuestionRef} />}
-      {turn.citations.length > 0 && <Citations turn={turn} onOpenCitation={onOpenCitation} onQuoteInWriting={onQuoteInWriting} />}
+      {turn.citations.length > 0 && <Citations turn={turn} numbers={rendered.numbers} onOpenCitation={onOpenCitation} onQuoteInWriting={onQuoteInWriting} />}
       {turn.externalSources.length > 0 && <WebSources sources={turn.externalSources} />}
     </section>
   )
@@ -441,8 +451,10 @@ function ResolveQuestion({ question }: { question: AgentOpenQuestionRef }): JSX.
   )
 }
 
-function Citations({ turn, onOpenCitation, onQuoteInWriting }: {
+function Citations({ turn, numbers, onOpenCitation, onQuoteInWriting }: {
   turn: AgentTurn
+  /** The chip numbers in the answer, by citation destination. */
+  numbers: Map<string, number>
   onOpenCitation: (destination: string, title?: string, quote?: string) => void
   onQuoteInWriting?: (citation: AgentCitation) => void
 }): JSX.Element {
@@ -450,7 +462,14 @@ function Citations({ turn, onOpenCitation, onQuoteInWriting }: {
   // Sources the answer does not cite are only what the agent looked at; say so rather than
   // presenting them as support for the answer.
   const consultedOnly = turn.citedHandles.length === 0
-  const shown = consultedOnly ? turn.citations.slice(0, 4) : turn.citations.filter((item) => turn.citedHandles.includes(item.handle))
+  const numberOf = (item: AgentCitation): number | undefined => numbers.get(citationDestination(item.citation))
+  const shown = consultedOnly
+    ? turn.citations.slice(0, 4)
+    : turn.citations
+      .filter((item) => turn.citedHandles.includes(item.handle))
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => ((numberOf(a.item) ?? Infinity) - (numberOf(b.item) ?? Infinity)) || a.index - b.index)
+      .map(({ item }) => item)
   return (
     <div className="agent-citations">
       {consultedOnly && <div className="agent-citations-title">{t('Consulted, not cited in the answer')}</div>}
@@ -458,6 +477,7 @@ function Citations({ turn, onOpenCitation, onQuoteInWriting }: {
         <div key={item.handle} className="agent-citation">
           <button type="button" className="agent-citation-open" title={t('Open in Paper')} onClick={() => onOpenCitation(citationDestination(item.citation), undefined, item.quote)}>
             <span className="agent-citation-head">
+              {!consultedOnly && numberOf(item) !== undefined && <span className="agent-citation-number" aria-hidden="true">{numberOf(item)}</span>}
               <span className="agent-citation-label">{item.label}</span>
               <span className="agent-citation-paper">{item.paperTitle}</span>
             </span>
@@ -501,13 +521,19 @@ function progressLabel(progress: AgentProgress | undefined, t: ReturnType<typeof
   return progress.tool === 'read_writing_context' ? t('Reading your writing…') : t('Searching your library…')
 }
 
-function LiveTurn({ state }: { state: AgentState }): JSX.Element {
+function LiveTurn({ state, onOpenCitation }: {
+  state: AgentState
+  onOpenCitation: (destination: string, title?: string, quote?: string) => void
+}): JSX.Element {
   const { t } = useLanguage()
+  const openLink = useCallback((destination: string, title?: string) => {
+    onOpenCitation(plainDestination(destination), title, title)
+  }, [onOpenCitation])
   return (
     <section className="agent-turn live">
       {state.pendingPrompt && <div className="agent-prompt">{state.pendingPrompt}</div>}
       {state.partialMarkdown ? (
-        <NoteMarkdown markdown={state.partialMarkdown} className="agent-answer" />
+        <NoteMarkdown markdown={renderCitationChips(state.partialMarkdown).markdown} className="agent-answer" onCitation={openLink} />
       ) : (
         <div className="agent-progress">
           <Spinner size={12} />
