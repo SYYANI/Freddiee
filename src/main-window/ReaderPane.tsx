@@ -200,7 +200,6 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [exportingPDF, setExportingPDF] = useState(false)
   const pdfRef = useRef<PdfViewHandle>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const [contentWidth, setContentWidth] = useState(0)
   const dualRef = useRef<{ active(): PdfViewHandle | null }>(null)
   const scrollSaveTimer = useRef<ReturnType<typeof setTimeout>>()
   const pendingSave = useRef<ReadingState>()
@@ -288,17 +287,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
     }
   }, [paper?.id, readerMode, pageIndex])
 
-  useEffect(() => {
-    const element = contentRef.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setContentWidth(element.clientWidth))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
   /** Anchored notes appear in the reader's margin, so they are edited there instead of the inspector. */
   const createNote = (): void => {
     const selection = props.selection
+    // Read when needed: observing it would render the whole pane on every frame of a column slide.
+    const contentWidth = contentRef.current?.clientWidth ?? 0
     const asSidenote = readerMode === 'html'
       ? Boolean(selection?.htmlSelector) && contentWidth >= 720
       : (readerMode === 'pdf' || readerMode === 'translatedPDF') && selection?.pageIndex !== undefined && contentWidth >= 760

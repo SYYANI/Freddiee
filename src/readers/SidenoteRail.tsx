@@ -17,7 +17,8 @@ export function SidenoteRail({ notes, pageTops, pageHeights, left, width, focusN
   notes: Note[]
   pageTops: number[]
   pageHeights: number[]
-  left: number
+  /** Pixels, or a CSS length against the reader's width. */
+  left: number | string
   width: number
   focusNoteId?: string | null
   onFocusHandled?: () => void

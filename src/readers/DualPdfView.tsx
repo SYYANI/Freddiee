@@ -1,10 +1,11 @@
 import type { ReaderEchoProps } from './readingFocus'
 import type { TextMarkupMenu } from './textMarkupMenu'
-import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { forwardRef, useCallback, useImperativeHandle, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { AssistantHistoryAnchor, NoteSelectionContext } from '../../shared/types'
 import { PdfView, type AnnotationState, type AnnotationTool, type PdfViewHandle } from './PdfView'
 import type { FindRequest, FindStatus } from './find'
 import { clampedSplitFraction } from './pdfScaling'
+import { useSettledWidth } from './useSettledWidth'
 
 export type DualSide = 'original' | 'translated'
 
@@ -50,16 +51,7 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
   const [split, setSplit] = useState(0.5)
   const [scalingRestoreToken, setScalingRestoreToken] = useState(0)
   const container = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-
-  useLayoutEffect(() => {
-    const element = container.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setWidth(element.clientWidth))
-    observer.observe(element)
-    setWidth(element.clientWidth)
-    return () => observer.disconnect()
-  }, [])
+  const width = useSettledWidth(container)
 
   // The divider column is one pixel wide; both panes keep at least the native minimum width.
   const fraction = clampedSplitFraction(split, width - 1)

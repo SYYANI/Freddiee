@@ -3,6 +3,7 @@ import { act, createElement, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PdfView, type PdfViewHandle, type PdfViewProps } from '../src/readers/PdfView'
+import { beginColumnMotion, columnsMoving, transitionMilliseconds } from '../src/app/columnMotion'
 
 const fixture = vi.hoisted(() => ({
   getPage: vi.fn(), render: vi.fn(), textLayer: vi.fn(), cancel: vi.fn(),
@@ -210,5 +211,71 @@ describe('PDF viewport lifecycle', () => {
     await tick()
     const highlightStyles = append.mock.calls.filter(([node]) => node instanceof HTMLStyleElement && node.textContent?.includes('::highlight'))
     expect(highlightStyles).toHaveLength(0)
+  })
+})
+
+describe('PDF layout during a column slide', () => {
+  const resizes: Array<() => void> = []
+  const resize = async (width: number) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width)
+    await act(async () => { for (const notify of resizes) notify() })
+  }
+  const area = () => container.querySelector('.pdf-canvas-area') as HTMLElement
+  const pageWidth = () => Math.round(parseFloat((container.querySelector('.pdf-page') as HTMLElement).style.width))
+  beforeEach(() => {
+    resizes.length = 0
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe() { resizes.push(() => this.callback([], this as unknown as ResizeObserver)) }
+      disconnect() {}
+    })
+  })
+
+  it('reads the longest computed transition duration', () => {
+    expect(transitionMilliseconds('0.28s, 0.28s')).toBe(280)
+    expect(transitionMilliseconds('0s, 150ms')).toBe(150)
+    expect(transitionMilliseconds('0s')).toBe(0)
+  })
+
+  it('treats a zero-length slide, as under Reduce Motion, as no slide', () => {
+    beginColumnMotion(0)
+    expect(columnsMoving()).toBe(false)
+  })
+
+  it('follows a live resize at once', async () => {
+    await render({ automaticScaling: true })
+    await tick()
+    expect(pageWidth()).toBe(684)
+    await resize(900)
+    expect(pageWidth()).toBe(884)
+    expect('columnMotion' in area().dataset).toBe(false)
+  })
+
+  it('scales fitted pages with the slide and lays them out once when it ends', async () => {
+    await render({ automaticScaling: true })
+    await tick()
+    fixture.render.mockClear()
+    beginColumnMotion(280)
+    await resize(800)
+    await resize(900)
+    expect(pageWidth()).toBe(684)
+    expect('columnMotion' in area().dataset).toBe(true)
+    expect(Number(area().style.getPropertyValue('--column-motion-scale'))).toBeCloseTo(884 / 684)
+    expect(fixture.render).not.toHaveBeenCalled()
+    await tick(400)
+    expect(columnsMoving()).toBe(false)
+    expect(pageWidth()).toBe(884)
+    expect('columnMotion' in area().dataset).toBe(false)
+    expect(area().style.getPropertyValue('--column-motion-scale')).toBe('')
+  })
+
+  it('leaves pages at actual size untouched during a slide', async () => {
+    await render()
+    await tick()
+    beginColumnMotion(280)
+    await resize(900)
+    expect('columnMotion' in area().dataset).toBe(false)
+    await tick(400)
+    expect(pageWidth()).toBe(600)
   })
 })

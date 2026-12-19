@@ -4,7 +4,7 @@ import { EchoesPane } from '../learning/Echoes'
 import { eventCitation, paperLabel } from '../learning/preview'
 import { readingFocusStore } from '../learning/stores'
 import { readingResumeStore } from './readingResumeStore'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ImportProgress, InspectorMode, NativeLibraryImportEvent, NativeLibraryImportResult, Note, NoteNavigationRequest, NoteSelectionContext, Paper } from '../../shared/types'
 import { emptyFilter, filterGrouping, groupLibrary, isFilterActive, matchesFilter, orderedPaperIds, resolveItemTypes, type LibraryFilter } from '../../shared/library'
 import { initialPaperSelection, paperSearchPredicate } from '../../shared/home'
@@ -12,6 +12,7 @@ import { citationFromSelection, citationLabel, conceptMarkdown, escapeInlineMark
 import { normalizeArxivIdentifier, arxivQueryId } from '../../shared/identifiers'
 import { useApp } from '../app/context'
 import { useOptimisticSetting } from '../app/useOptimisticSetting'
+import { beginColumnMotion, transitionMilliseconds } from '../app/columnMotion'
 import { alertError, confirmDestructive, errorText, messageBox } from '../app/native'
 import { Button, IconButton, PromptSheet, Sheet, ToolbarGroup } from '../ui/controls'
 import { Icon } from '../ui/Icon'
@@ -139,6 +140,17 @@ export function MainWindow(): JSX.Element {
     setShowSidebar(!sidebarOpen)
   }
   const widths = columnWidths(windowWidth, sidebarWidth, inspectorWidth, sidebarOpen, inspectorOpen)
+  // Opening or closing a column slides the reader; readers lay out again once it ends.
+  // Announced before the first frame of the slide, ahead of any ResizeObserver callback.
+  const readerColumnRef = useRef<HTMLElement>(null)
+  const shownColumns = useRef({ sidebarOpen, inspectorOpen })
+  useLayoutEffect(() => {
+    const previous = shownColumns.current
+    shownColumns.current = { sidebarOpen, inspectorOpen }
+    if (previous.sidebarOpen === sidebarOpen && previous.inspectorOpen === inspectorOpen) return
+    const column = readerColumnRef.current
+    if (column) beginColumnMotion(transitionMilliseconds(getComputedStyle(column).transitionDuration))
+  }, [sidebarOpen, inspectorOpen])
   const showingEchoes = inspectorOpen && inspectorMode === 'learning'
   useEffect(() => {
     if (showingEchoes && echoes.length) setAcknowledgedEchoes((seen) => new Set([...seen, ...echoes.map((echo) => echo.event.subject)]))
@@ -686,7 +698,7 @@ export function MainWindow(): JSX.Element {
         }}
       />
       {sidebarOpen && <div className="column-resizer sidebar-resizer" onPointerDown={(event) => beginResize(event, 'sidebar')} />}
-      <main className="reader-column">
+      <main ref={readerColumnRef} className="reader-column">
         <ReaderPane
           paper={selectedPaper}
           onSelectPaper={(paperId) => select(paperId)}

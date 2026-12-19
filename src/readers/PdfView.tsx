@@ -10,6 +10,7 @@ import { openDocument, pageTexts, pdfjs } from './pdfjs'
 import type { FindRequest, FindStatus } from './find'
 import { findPDFMatches } from './pdfFind'
 import { SidenoteRail } from './SidenoteRail'
+import { useSettledWidth } from './useSettledWidth'
 import { clampScale, fittedScale, pageSideMargin, resolvedScale, scalingAfterDividerGrab, wheelZoomFactor, type PdfScaling } from './pdfScaling'
 import { bindAssistantHistory, historyQuoteRange, type HistoryRange } from './assistantHistory'
 import { pdfBrowserRaster, pdfRenderQueue, pdfTextQueue, type QueuedPdfRender } from './pdfRenderQueue'
@@ -154,8 +155,25 @@ function pageIndexAt(tops: number[], count: number, offset: number): number {
   return Math.max(0, low)
 }
 
-function pageLeft(pageWidth: number, readerWidth: number): number {
-  return Math.max(pageSideMargin, (readerWidth - pageWidth) / 2)
+/** Where a page starts in `.pdf-canvas-area`, whose width is `areaWidth`. */
+function pageLeft(pageWidth: number, areaWidth: number): number {
+  return Math.max(pageSideMargin, (areaWidth - pageWidth) / 2)
+}
+
+/**
+ * `pageLeft` in CSS, against the canvas area's own width, so pages stay centered while the
+ * reader's width changes without a render. A column slide lowers the margin floor, so a page
+ * wider than the reader stays centered while it is scaled to fit.
+ */
+function pageLeftCSS(pageWidth: number): string {
+  return `max(var(--page-min-left, ${pageSideMargin}px), calc((100% - ${pageWidth}px) / 2))`
+}
+
+/** Stops scaling the pages with a column slide (see `.pdf-canvas-area[data-column-motion]`). */
+function endColumnMotion(area: HTMLElement): void {
+  if (!('columnMotion' in area.dataset)) return
+  delete area.dataset.columnMotion
+  for (const property of ['--column-motion-scale', '--column-motion-origin', '--column-motion-width']) area.style.removeProperty(property)
 }
 
 export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(props, ref) {
@@ -179,7 +197,6 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   }, [])
   const [document, setDocument] = useState<PDFDocumentProxy>()
   const [sizes, setSizes] = useState<PageSize[]>([])
-  const [containerWidth, setContainerWidth] = useState(0)
   const initialScaling = (): PdfScaling => (props.automaticScaling ? { mode: 'fit' } : { mode: 'manual', scale: 1 })
   const [scaling, setScaling] = useState<PdfScaling>(initialScaling)
   // Render window followed by the actual viewport, so prefetch never outranks visible pages.
@@ -305,14 +322,25 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     void window.freddie.annotations.save(paperId, attachmentId, [...stored, ...unplacedRecords.current])
   }, [paperId, attachmentId])
 
-  useLayoutEffect(() => {
-    const element = scroller.current
-    if (!element) return
-    const observer = new ResizeObserver(() => setContainerWidth(element.clientWidth))
-    observer.observe(element)
-    setContainerWidth(element.clientWidth)
-    return () => observer.disconnect()
-  }, [])
+  // While a column slides, the pages keep their layout and a fitted page is scaled with the
+  // reader instead; the slide's end lays them out once at the final width.
+  const motion = useRef({ scaling, scale: 1, widestPage: 0, rail: false })
+  const containerWidth = useSettledWidth(scroller, (width) => {
+    const area = textHost.current, element = scroller.current
+    if (!area || !element) return
+    const { scaling: current, scale: shown, widestPage: widest, rail } = motion.current
+    const ratio = resolvedScale(current, fittedScale(width - (rail ? railWidth : 0), widest)) / shown
+    if (!(Math.abs(ratio - 1) > 0.001)) {
+      endColumnMotion(area)
+      return
+    }
+    area.dataset.columnMotion = ''
+    area.style.setProperty('--column-motion-scale', String(ratio))
+    area.style.setProperty('--column-motion-origin', `${element.scrollTop}px`)
+    area.style.setProperty('--column-motion-width', rail ? `calc(100% - ${railWidth}px)` : '100%')
+  }, () => {
+    if (textHost.current) endColumnMotion(textHost.current)
+  })
 
   // Another document starts over; reloading the same one, such as a translation update, keeps the zoom.
   const scaledAttachment = useRef(attachmentId)
@@ -330,6 +358,10 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   const scale = resolvedScale(scaling, fitted)
   const scaleRef = useRef(scale)
   scaleRef.current = scale
+  motion.current = { scaling, scale, widestPage, rail: showsRail }
+  // The canvas area spans the reader, or the widest page and its margins when that is wider.
+  const contentWidth = Math.round(widestPage * scale + 2 * pageSideMargin)
+  const areaWidth = showsRail ? readerWidth : Math.max(readerWidth, contentWidth)
 
   const restoreToken = useRef(props.scalingRestoreToken)
   useEffect(() => {
@@ -409,12 +441,12 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
 
   // Keep the same place as estimates or scale change. Use the point under the pointer while
   // zooming, otherwise the top of the view.
-  const committedLayout = useRef({ scale, sizes, tops, readerWidth })
+  const committedLayout = useRef({ scale, sizes, tops, areaWidth })
   const zoomFocus = useRef<{ x: number; y: number } | null>(null)
   useLayoutEffect(() => {
     const element = scroller.current
     const previous = committedLayout.current
-    committedLayout.current = { scale, sizes, tops, readerWidth }
+    committedLayout.current = { scale, sizes, tops, areaWidth }
     const focus = zoomFocus.current
     zoomFocus.current = null
     if (!element || !sizes.length || previous.sizes.length !== sizes.length || (previous.sizes === sizes && previous.scale === scale)) return
@@ -425,16 +457,16 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     const size = sizes[index]
     const oldSize = previous.sizes[index]
     const fractionY = (top + viewY - previous.tops[index]) / (oldSize.height * previous.scale)
-    const fractionX = (left + viewX - pageLeft(oldSize.width * previous.scale, previous.readerWidth)) / (oldSize.width * previous.scale)
+    const fractionX = (left + viewX - pageLeft(oldSize.width * previous.scale, previous.areaWidth)) / (oldSize.width * previous.scale)
     programmatic.current += 1
     element.scrollTop = tops[index] + fractionY * size.height * scale - viewY
-    element.scrollLeft = pageLeft(size.width * scale, readerWidth) + fractionX * size.width * scale - viewX
+    element.scrollLeft = pageLeft(size.width * scale, areaWidth) + fractionX * size.width * scale - viewX
     rememberScrollPosition(element)
     requestAnimationFrame(() => {
       programmatic.current = Math.max(0, programmatic.current - 1)
     })
     updateVisible()
-  }, [scale, sizes, tops, readerWidth])
+  }, [scale, sizes, tops, areaWidth])
 
   useEffect(() => {
     updateVisible()
@@ -856,7 +888,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       const size = sizes[index]
       if (!size || (props.maxPage !== undefined && index >= props.maxPage)) continue
       pageIndices.push(index)
-      const left = pageLeft(size.width * scale, readerWidth)
+      const left = pageLeft(size.width * scale, areaWidth)
       for (const paragraph of pageReading.current.get(index)?.paragraphs ?? []) {
         const y = tops[index] + paragraph.top * scale
         const x = left + paragraph.left * scale
@@ -865,7 +897,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       }
     }
     props.onReadingFocus({ paperId, attachmentId, pageIndices, blocks: limitedReadingBlocks(blocks) })
-  }, [props.onReadingFocus, attachmentId, paperId, document, scrolling, renderedPages, visible, tops, readerWidth, scale])
+  }, [props.onReadingFocus, attachmentId, paperId, document, scrolling, renderedPages, visible, tops, areaWidth, scale])
   const onCommitInk = useCallback((pageIndex: number, path: Array<{ x: number; y: number }>) => {
     const { annotations: current, attachmentId: attachment, tool, commitAnnotations: commit } = pageActions.current
     commit([...current, {
@@ -988,7 +1020,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
         onPointerCancel={endPan}
       >
         {error && <div className="pdf-error">{error}</div>}
-        <div ref={textHost} className="pdf-canvas-area" style={{ height: totalHeight, width: showsRail ? readerWidth : Math.max(readerWidth, Math.round(widestPage * scale + 2 * pageSideMargin)) }}>
+        <div ref={textHost} className="pdf-canvas-area" style={{ height: totalHeight, ...(showsRail ? { width: `calc(100% - ${railWidth}px)` } : { width: contentWidth, minWidth: '100%' }) }}>
           {document && textPortal && sizes.slice(visible[0], visible[1] + 1).map((size, offset) => {
             const index = visible[0] + offset
             if (!geometries.current[index]) return null
@@ -1005,7 +1037,6 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
                 size={size}
                 scale={scale}
                 top={tops[index]}
-                left={pageLeft(size.width * scale, readerWidth)}
                 priority={index >= visible[2] && index <= visible[3] ? 0 : 1}
                 missing={props.maxPage !== undefined && index >= props.maxPage}
                 paperTone={appearance === 'paper'}
@@ -1020,27 +1051,27 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
               />
             )
           })}
+          {/* In the canvas area, so they stay beside their pages as the area centers and scales them. */}
+          {document && props.onEchoMark && (props.tool?.mode ?? 'browse') === 'browse' && [...(props.echoMarks?.values() ?? [])].map((mark) => {
+            const index = Number(/^p(\d+)-/.exec(mark.id)?.[1])
+            if (index < visible[2] || index > visible[3] || !sizes[index]) return null
+            const paragraph = pageReading.current.get(index)?.paragraphs.find((block) => block.id === mark.id)
+            if (!paragraph) return null
+            return <button key={mark.id} type="button" className="reader-echo-mark" data-seen={mark.seen}
+              title={mark.label} aria-label={mark.label}
+              style={{ top: tops[index] + (paragraph.first.top + paragraph.first.height / 2) * scale - echoMarkSize / 2,
+                left: `calc(${pageLeftCSS(sizes[index].width * scale)} + ${echoMarkLeft(paragraph, sizes[index].width, scale)}px)` }}
+              onPointerDown={(event) => { event.preventDefault(); event.stopPropagation() }}
+              onClick={(event) => props.onEchoMark?.(mark.id, event.currentTarget.getBoundingClientRect())}
+            />
+          })}
         </div>
-        {document && props.onEchoMark && (props.tool?.mode ?? 'browse') === 'browse' && [...(props.echoMarks?.values() ?? [])].map((mark) => {
-          const index = Number(/^p(\d+)-/.exec(mark.id)?.[1])
-          if (index < visible[2] || index > visible[3] || !sizes[index]) return null
-          const paragraph = pageReading.current.get(index)?.paragraphs.find((block) => block.id === mark.id)
-          if (!paragraph) return null
-          const left = pageLeft(sizes[index].width * scale, readerWidth)
-          return <button key={mark.id} type="button" className="reader-echo-mark" data-seen={mark.seen}
-            title={mark.label} aria-label={mark.label}
-            style={{ top: tops[index] + (paragraph.first.top + paragraph.first.height / 2) * scale - echoMarkSize / 2,
-              left: left + echoMarkLeft(paragraph, sizes[index].width, scale) }}
-            onPointerDown={(event) => { event.preventDefault(); event.stopPropagation() }}
-            onClick={(event) => props.onEchoMark?.(mark.id, event.currentTarget.getBoundingClientRect())}
-          />
-        })}
         {showsRail && props.sidenotes && (
           <SidenoteRail
             notes={props.sidenotes}
             pageTops={tops}
             pageHeights={sizes.map((size) => size.height * scale)}
-            left={readerWidth}
+            left={`calc(100% - ${railWidth}px)`}
             width={railWidth}
             focusNoteId={props.focusNoteId}
             onFocusHandled={props.onSidenoteFocusHandled}
@@ -1065,7 +1096,7 @@ const maxPagePixels = 2 ** 24
 
 const releaseCanvas = releasePageCanvas
 
-const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revision, textRoot, interactive, index, size, scale, top, left, priority, missing, paperTone, annotations, tool, onRendered, collectReading, onCommitInk, onErase, onPlaceNote, onLink }: {
+const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revision, textRoot, interactive, index, size, scale, top, priority, missing, paperTone, annotations, tool, onRendered, collectReading, onCommitInk, onErase, onPlaceNote, onLink }: {
   document: PDFDocumentProxy
   paperId: string
   attachmentId: string
@@ -1076,7 +1107,6 @@ const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revisio
   size: PageSize
   scale: number
   top: number
-  left: number
   priority: number
   missing: boolean
   paperTone: boolean
@@ -1100,6 +1130,8 @@ const PdfPage = memo(function PdfPage({ document, paperId, attachmentId, revisio
   const textReady = useRef<{ document: PDFDocumentProxy; scale: number }>()
   const width = size.width * scale
   const height = size.height * scale
+  // Centered by CSS, so a change in the reader's width does not render the page again.
+  const left = pageLeftCSS(width)
 
   useEffect(() => {
     if (missing) return

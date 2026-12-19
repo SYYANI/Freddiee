@@ -36,6 +36,16 @@
   position: relative;
 }
 
+/* While the Sidebar or Inspector slides, pages that fit the reader's width are scaled with it
+   from the top of the view, and are rendered again once at the end (useSettledWidth). There is
+   no slide under Reduce Motion, so this never applies there. */
+.pdf-canvas-area[data-column-motion] {
+  --page-min-left: -100000px;
+  width: var(--column-motion-width) !important;
+  transform: scale(var(--column-motion-scale));
+  transform-origin: 50% var(--column-motion-origin);
+}
+
 .pdf-page {
   position: absolute;
   background: #fff;
