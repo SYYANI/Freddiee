@@ -343,16 +343,40 @@ function RemoveButton({ onClick }: { onClick: () => void }): JSX.Element {
   )
 }
 
-/** What a question was attached to: part of an earlier answer, collected passages. */
-function TurnAttachments({ seed }: { seed?: AgentSeedContext }): JSX.Element | null {
+/** What a question was sent with: part of an earlier answer, collected passages. The passages
+ * are listed under a header that folds them (open by default for one or two), and each opens
+ * where it was selected (native `turnAttachments`). */
+function TurnAttachments({ seed, onOpenCitation }: {
+  seed?: AgentSeedContext
+  onOpenCitation: (destination: string, title?: string, quote?: string) => void
+}): JSX.Element | null {
   const { t } = useLanguage()
   const excerpt = seed?.followUpExcerpt?.trim()
-  const collected = seed?.collectedSelections?.length ?? 0
-  if (!excerpt && !collected) return null
+  const collected = seed?.collectedSelections ?? []
+  const [toggled, setToggled] = useState(false)
+  if (!excerpt && !collected.length) return null
+  const expanded = (collected.length <= 2) !== toggled
   return (
     <div className="agent-turn-attachments">
       {excerpt && <p className="agent-context-quote" aria-label={t('Following up on “%@”', excerpt)}>{excerpt}</p>}
-      {collected > 0 && <span className="agent-turn-collected"><Icon name="text.quote" size={11} />{t('%lld passages', collected)}</span>}
+      {collected.length > 0 && (
+        <button type="button" className="agent-turn-collected" aria-expanded={expanded} onClick={() => setToggled(!toggled)}>
+          <Icon name="text.quote" size={11} />
+          <span>{t('%lld passages', collected.length)}</span>
+          <Icon name={expanded ? 'chevron.up' : 'chevron.down'} size={9} weight={2.6} />
+        </button>
+      )}
+      {expanded && collected.length > 0 && (
+        <div className="agent-turn-passages">
+          {collected.map((selection) => (
+            <button key={selection.id} type="button" className="agent-context-quote agent-turn-passage" title={t('Open in Paper')}
+              onClick={() => onOpenCitation(citationDestination(selection.citation), undefined, selection.quote)}>
+              <span className="agent-collected-quote">{selection.quote}</span>
+              <span className="agent-collected-paper">{selection.paperTitle}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -395,7 +419,7 @@ function TurnView({ turn, onOpenCitation, onQuoteInWriting }: {
   const { t } = useLanguage()
   return (
     <section className="agent-turn">
-      <TurnAttachments seed={turn.seed} />
+      <TurnAttachments seed={turn.seed} onOpenCitation={onOpenCitation} />
       <div className="agent-prompt selectable">{turn.prompt}</div>
       {turn.steps.length > 0 && <Steps steps={turn.steps} />}
       {turn.answerMarkdown && (
@@ -531,6 +555,7 @@ function LiveTurn({ state, onOpenCitation }: {
   }, [onOpenCitation])
   return (
     <section className="agent-turn live">
+      <TurnAttachments seed={state.runningSeed} onOpenCitation={onOpenCitation} />
       {state.pendingPrompt && <div className="agent-prompt">{state.pendingPrompt}</div>}
       {state.partialMarkdown ? (
         <NoteMarkdown markdown={renderCitationChips(state.partialMarkdown).markdown} className="agent-answer" onCitation={openLink} />

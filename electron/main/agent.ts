@@ -269,6 +269,7 @@ export class AgentService {
   private partial = ''
   private pendingPrompt = ''
   private pendingSeed?: AgentSeedContext
+  private runningSeed?: AgentSeedContext
   private error?: string
   private errorSuggestsSetup = false
   private focusToken = 0
@@ -304,6 +305,7 @@ export class AgentService {
       partialMarkdown: this.partial,
       pendingPrompt: this.pendingPrompt,
       ...(this.pendingSeed ? { pendingSeed: this.pendingSeed } : {}),
+      ...(this.runningSeed ? { runningSeed: this.runningSeed } : {}),
       ...(this.error ? { error: this.error } : {}),
       errorSuggestsSetup: this.errorSuggestsSetup,
       focusToken: this.focusToken,
@@ -334,6 +336,7 @@ export class AgentService {
     this.liveSteps = []
     this.partial = ''
     this.pendingPrompt = ''
+    this.runningSeed = undefined
   }
 
   private async show(thread: AgentThread | null): Promise<void> {
@@ -551,6 +554,7 @@ export class AgentService {
     this.pendingSeed = undefined
     this.running = true
     this.pendingPrompt = trimmed
+    this.runningSeed = seed
     this.progress = { kind: 'preparing' }
     this.liveSteps = []
     this.partial = ''

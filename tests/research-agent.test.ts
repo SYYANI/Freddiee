@@ -341,7 +341,7 @@ describe('conversations', () => {
   })
 
   it('collects passages once each, keeps them across conversations and sends them with the next question', async () => {
-    const { agent, settled } = await service(stubModel([], 'Answer.'))
+    const { agent, states, settled } = await service(stubModel([], 'Answer.'))
     const passage = (quote: string) => ({ id: crypto.randomUUID(), paperId: ids.paperA, paperTitle: 'Attention', quote, citation: { paperId: ids.paperA, pageIndex: 1 } })
     agent.collect(passage('First passage.'))
     agent.collect(passage('  First passage.  '))
@@ -372,6 +372,11 @@ describe('conversations', () => {
 
     await agent.send('How do they compare?')
     const done = await settled()
+    // The running turn shows what went with the question until the answer keeps it.
+    const running = states.find((state) => state.running && state.pendingPrompt === 'How do they compare?')
+    expect(running?.pendingSeed).toBeUndefined()
+    expect(running?.runningSeed?.collectedSelections?.map((item) => item.quote)).toEqual(['First passage.', 'Second passage.'])
+    expect(done.runningSeed).toBeUndefined()
     expect(done.pendingSeed).toBeUndefined()
     expect(done.currentThread?.turns[0].seed?.collectedSelections).toHaveLength(2)
     expect(done.currentThread?.turns[0].seed?.followUpExcerpt).toBe('the last point')

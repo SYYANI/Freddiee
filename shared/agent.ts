@@ -164,6 +164,9 @@ export interface AgentState {
   partialMarkdown: string
   pendingPrompt: string
   pendingSeed?: AgentSeedContext
+  /** The context sent with the running prompt (collected passages, follow-up excerpt), so the
+   * live turn shows it before the answer arrives (native `runningSeed`). */
+  runningSeed?: AgentSeedContext
   error?: string
   /** The error is fixed in Settings (no usable model, rejected key). */
   errorSuggestsSetup: boolean

@@ -557,8 +557,44 @@ button.agent-context-chip:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   font-size: var(--font-size-caption);
   color: var(--text-secondary);
+}
+
+.agent-turn-passages {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 6px;
+}
+
+/* A collected passage: the quote over its paper, opening where it was selected. */
+.agent-turn-passage {
+  flex: none;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.agent-turn-passage span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+}
+
+.agent-turn-passage .agent-collected-quote {
+  color: var(--text);
+  -webkit-line-clamp: 3;
+}
+
+.agent-turn-passage .agent-collected-paper {
+  -webkit-line-clamp: 1;
+  font-size: var(--font-size-small);
 }
 
 .agent-progress {

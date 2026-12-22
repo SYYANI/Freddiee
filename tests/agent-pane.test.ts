@@ -160,7 +160,7 @@ it('shows what goes with the next question above the input: launch context, coll
 
 it('follows up on the part of an answer the reader selected, and shows it above that question', async () => {
   popupMenu.mockResolvedValue('follow-up')
-  await render()
+  const { onOpenCitation } = await render()
   const answer = container.querySelector('.agent-answer')!
   const range = document.createRange()
   range.selectNodeContents(answer)
@@ -180,7 +180,20 @@ it('follows up on the part of an answer the reader selected, and shows it above 
   await act(async () => emitState({ ...baseState, currentThread: { ...thread, turns: [followed] } }))
   const attachments = container.querySelector('.agent-turn-attachments')!
   expect(attachments.nextElementSibling?.classList.contains('agent-prompt')).toBe(true)
-  expect(attachments.textContent).toBe('Quadratically1 passages')
+  // One or two passages are listed open; each opens where it was selected.
+  expect(attachments.querySelector('.agent-turn-collected')?.textContent).toBe('1 passages')
+  const passage = attachments.querySelector<HTMLButtonElement>('.agent-turn-passage')!
+  expect(passage.textContent).toBe('qAttention')
+  await act(async () => passage.click())
+  expect(onOpenCitation).toHaveBeenLastCalledWith(citationDestination({ paperId }), undefined, 'q')
+  await act(async () => attachments.querySelector<HTMLButtonElement>('.agent-turn-collected')!.click())
+  expect(attachments.querySelector('.agent-turn-passage')).toBeNull()
+
+  // While the answer is coming, the running question shows what went with it.
+  await act(async () => emitState({ ...baseState, currentThread: { ...thread, turns: [] }, running: true, pendingPrompt: 'Where else?', runningSeed: followed.seed }))
+  const live = container.querySelector('.agent-turn.live')!
+  expect(live.querySelector('.agent-turn-attachments + .agent-prompt')?.textContent).toBe('Where else?')
+  expect(live.querySelector('.agent-turn-passage')?.textContent).toBe('qAttention')
 })
 
 it('groups conversations in a wide window by the paper or writing they started from', async () => {
