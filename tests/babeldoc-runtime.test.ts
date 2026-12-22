@@ -115,7 +115,8 @@ describe('babeldoc runtime validation', () => {
 
   it('has a committed manifest with 20 pinned files and no local-root dependency', () => {
     expect([runtimeManifest.layoutModel, ...runtimeManifest.fonts.files]).toHaveLength(20)
-    expect(runtimeManifest.layoutModel.license).toBe('apache-2.0')
+    expect(runtimeManifest.layoutModel.sha256).toBe('acb2b74b5c423993dee72a8f6ab9b027c4da67ff427877df3e8a31814811ebad')
+    expect(runtimeManifest.layoutModel.license).toBe('AGPL-3.0-only')
     expect(runtimeManifest.schemaVersion).toBe(1)
   })
 })

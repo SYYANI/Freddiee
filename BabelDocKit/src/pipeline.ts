@@ -4,6 +4,7 @@
 import { extractFrontend } from './frontend'
 import { loadPDFPages } from './documentLoader'
 import { LayoutDetector, type LayoutDetectorConfiguration, type PageLayoutResult } from './layoutDetector'
+import { documentUsesMathFont } from './modelMetadata'
 import { LayoutParser } from './layoutParser'
 import { ParagraphFinder } from './paragraphFinder'
 import { StylesAndFormulas } from './stylesAndFormulas'
@@ -138,11 +139,14 @@ export function createPipeline(
     const targetFonts = classificationFontNames.map((name) => fonts.get(name)).filter((font): font is NonNullable<typeof font> => font !== undefined)
 
     const detector = new LayoutDetector({
+      ...configuration.layoutDetectorConfiguration,
       modelPath: configuration.layoutModelPath,
-      confidenceThreshold: configuration.layoutConfidenceThreshold
+      confidenceThreshold: configuration.layoutConfidenceThreshold ?? configuration.layoutDetectorConfiguration?.confidenceThreshold
     })
     const totalPages = document.total_pages ?? document.page?.length ?? 0
     const selectedPages = pages ?? Array.from({ length: totalPages }, (_, index) => index + 1)
+    const frontendPages = new Map(document.page?.map((page) => [page.page_number, page]))
+    const hasMathFont = document.page ? documentUsesMathFont(document.page) : undefined
     const pageResults: PageLayoutResult[] = []
     report(onProgress, 'layout', 0, selectedPages.length)
     for (const [index, pageNumber] of selectedPages.entries()) {
@@ -150,7 +154,7 @@ export function createPipeline(
       const loaded = await loadPDFPages(pdf, pageNumber, wasm)
       const page = loaded.pages[0]
       if (!page) throw new Error(`PDF page ${pageNumber} unavailable.`)
-      pageResults.push(await detector.detect(page))
+      pageResults.push(await detector.detect(page, frontendPages.get(pageNumber - 1), hasMathFont))
       report(onProgress, 'layout', index + 1, selectedPages.length)
     }
     LayoutParser.writeLayouts(document, pageResults)

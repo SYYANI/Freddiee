@@ -91,14 +91,36 @@ export const ParagraphFinder = {
   }
 }
 
-function preprocessFormulaLayouts(page: ILPage): void {
+export function preprocessFormulaLayouts(page: ILPage): void {
   const textBoxes = (page.page_layout ?? []).filter((layout) =>
     LayoutHelper.isTextLayout({ id: layout.id, name: layout.class_name }))
-  if (textBoxes.length === 0) return
+  let left = Infinity
+  let right = -Infinity
+  for (const text of textBoxes) {
+    const box = boxCoordinates(text.box)
+    if (!box || box.x2 <= box.x || box.y2 <= box.y) continue
+    left = Math.min(left, box.x)
+    right = Math.max(right, box.x2)
+  }
+  if (right <= left) return
   for (const layout of page.page_layout ?? []) {
     if (layout.class_name !== 'formula') continue
     const overlapsText = textBoxes.some((text) => LayoutHelper.coverage(layout.box, text.box) >= 0.5)
-    if (!overlapsText) layout.class_name = 'isolate_formula'
+    const box = boxCoordinates(layout.box)
+    if (overlapsText || !box || box.x2 <= box.x || box.y2 <= box.y) continue
+    if (box.x2 - box.x < (right - left) * 0.25) {
+      let count = 0
+      for (const character of page.pdf_character ?? []) {
+        const glyph = boxCoordinates(character.visual_bbox?.box ?? character.box)
+        if (!glyph || character.char_unicode?.trim() === '') continue
+        const x = (glyph.x + glyph.x2) / 2
+        const y = (glyph.y + glyph.y2) / 2
+        if (x >= box.x && x <= box.x2 && y >= box.y && y <= box.y2) count += 1
+        if (count === 4) break
+      }
+      if (count < 4) continue
+    }
+    layout.class_name = 'isolate_formula'
   }
 }
 

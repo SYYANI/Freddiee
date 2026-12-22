@@ -2,16 +2,20 @@
   "schemaVersion": 1,
   "kind": "babeldoc-runtime-v1",
   "layoutModel": {
-    "file": "models/doclayout_yolo_docstructbench_imgsz1024.onnx",
-    "size": 75324598,
-    "sha256": "fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21",
-    "sha3_256": "60be061226930524958b5465c8c04af3d7c03bcb0beb66454f5da9f792e3cf2a",
-    "url": "https://huggingface.co/wybxc/DocLayout-YOLO-DocStructBench-onnx/resolve/main/doclayout_yolo_docstructbench_imgsz1024.onnx?download=true",
-    "huggingFaceRepository": "wybxc/DocLayout-YOLO-DocStructBench-onnx",
-    "convertedFrom": "juliozhao/DocLayout-YOLO-DocStructBench",
-    "license": "apache-2.0",
-    "licenseSource": "HuggingFace repository tags (conversion and source checkpoints)",
-    "note": "sha3_256 matches the checksum upstream BabelDOC pins for this asset (babeldoc/assets/embedding_assets_metadata.py)."
+    "file": "models/freddie_12c_s_p2_1024_v41_imgsz1024_qdq_int8.onnx",
+    "size": 10802349,
+    "sha256": "acb2b74b5c423993dee72a8f6ab9b027c4da67ff427877df3e8a31814811ebad",
+    "convertedFrom": "freddie_12c_s_p2_1024_v41_imgsz1024.pt",
+    "sourceSHA256": "358cac3bb5305ccc0023a3c648ab88cab10b807971493cb548dcd37b9feec7ff",
+    "license": "AGPL-3.0-only",
+    "licenseSource": "Freddie v4.1 weights trained on opendatalab/DocLayout-YOLO (AGPL-3.0); distributed under the project's AGPL-3.0-only terms alongside MuPDF.",
+    "upstreamArchitecture": "opendatalab/DocLayout-YOLO (AGPL-3.0)",
+    "trainingDatasets": [
+      "ds4sd/DocLayNet-v1.1 (CDLA-Permissive-1.0)",
+      "opendatalab/OmniDocBench (Apache-2.0)",
+      "SWHL/CDLA (MIT)",
+      "arXiv open-access LaTeX papers (weights only; no source text or figures redistributed)"
+    ]
   },
   "fonts": {
     "source": "reWriteBabelDoc Vendor/Fonts/manifest.json; fallback HuggingFace dataset awwaawwa/BabelDOC-Assets revision 5f1a97ad776b502f1d967bfd9cc88860761e34fd",

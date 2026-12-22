@@ -1,8 +1,7 @@
 // Synchronizes the gitignored BabelDocKit/runtime directory from a reWriteBabelDoc
-// checkout: the upstream DocLayout-YOLO ONNX model (byte for byte, hash-pinned
+// checkout: the Freddie v4.1 ONNX model (byte for byte, hash-pinned
 // in BabelDocKit/resources/runtime-manifest.json) and the pinned target fonts
-// with their license files. Downloading from HuggingFace is only a fallback for
-// machines without the sibling checkout. Run before packaging; package:* scripts
+// with their license files. CI can use the versioned model and download fonts. Run before packaging; package:* scripts
 // refuse to build when the runtime does not verify.
 //
 // With --parity, also regenerates the stage parity fixtures under
@@ -88,8 +87,8 @@ if (present(model)) {
   console.log(`${model.file} is already up to date`)
 } else if (existsSync(upstreamModel)) {
   place(model, upstreamModel)
-} else {
-  console.log(`Model not found at ${upstreamModel}; downloading from ${model.huggingFaceRepository}`)
+} else if (!place(model, join(repo, 'BabelDocKit', 'vendor', model.file))) {
+  if (!model.url) fail(`Missing pinned model ${model.file} in both checkouts`)
   download(model.url, join(runtime, model.file), model.sha256)
 }
 
@@ -140,7 +139,7 @@ console.log(`Synchronized ${assets.length} babeldoc runtime files (${(totalBytes
 if (process.argv.includes('--parity')) {
   const fixturesRoot = join(repo, 'tests', 'fixtures', 'babeldoc')
   const parityDylib = join(repo, 'BabelDocKit', '.build', 'parity', 'libmupdf.dylib')
-  const model = join(upstream, 'Vendor', 'Models', 'doclayout_yolo_docstructbench_imgsz1024.mlmodel')
+  const model = join(upstream, 'Vendor', 'Models', 'freddie_12c_s_p2_1024_v41_imgsz1024_fp16.mlpackage')
 
   spawnSync(process.execPath, [join(repo, 'scripts', 'build-babeldoc-parity-dylib.mjs')], { stdio: 'inherit' })
   if (!existsSync(parityDylib)) fail('the parity reference dylib is missing')

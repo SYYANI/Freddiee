@@ -10,7 +10,7 @@ import BabelDocLayoutCore
 import Foundation
 
 struct Options {
-  var model = URL(fileURLWithPath: "Vendor/Models/doclayout_yolo_docstructbench_imgsz1024.mlmodel")
+  var model = URL(fileURLWithPath: "Vendor/Models/freddie_12c_s_p2_1024_v41_imgsz1024_fp16.mlpackage")
   var mupdfLibrary: String?
   var fontDirectory: String?
   var pages: Range<Int>?

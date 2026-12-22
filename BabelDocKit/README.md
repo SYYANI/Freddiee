@@ -10,7 +10,7 @@ contract and the Swift behavior are authoritative).
   the module; PDFs enter as bytes (MEMFS) and the module never touches the host
   filesystem.
 - **DocLayout-YOLO layout detection** through `onnxruntime-node` 1.23.2, using
-  the upstream BabelDOC ONNX model byte for byte. 1.23.2 is the last release
+  the Freddie v4.1 12-class QDQ-INT8 model (10.30 MiB, TopK 300). 1.23.2 is the last release
   whose npm package still carries all six platform binaries (darwin arm64/x64,
   linux x64/arm64, win32 x64/arm64); from 1.24 on darwin/x64 is missing.
 - The TypeScript port of the ~14k-line Swift pipeline (layout post-processing,
@@ -31,6 +31,7 @@ BabelDocKit/
     runtime-manifest.json pinned layout model and target fonts
     wasm/                committed build products (babeldoc.wasm + JS glue (babeldoc.cjs))
     licenses/            MuPDF (AGPL-3.0), zstd, onnxruntime license texts
+  vendor/models/         pinned ONNX source for standalone builds
   runtime/               gitignored; synced model + fonts (extraResources)
 ```
 
@@ -60,8 +61,7 @@ npm run sync:babeldoc
 
 copies the pinned ONNX model and the 15 target fonts plus license files from a
 `../reWriteBabelDoc` checkout into `BabelDocKit/runtime/`, verifying every
-SHA-256 (a fixed HuggingFace URL is used as fallback when the checkout is
-absent), and records the upstream commit in `runtime/UPSTREAM.json`. Every
+SHA-256 (standalone builds use the versioned model and pinned font URLs), and records the upstream commit in `runtime/UPSTREAM.json`. Every
 `package:*` script validates this directory first and fails the build when
 anything is missing, modified, extra or a symbolic link — the same strictness as
 the Swift `BabelDocRuntime` verifier. At runtime the directory resolves to
@@ -87,11 +87,19 @@ and ParagraphFinder. The tests then hold:
   on the fixed Swift detections — layout backend differences never propagate
   into the stage contract;
 - **layout detection** (`babeldoc-layout.test.ts`): the wasm-rendered,
-  onnxruntime-node inference matches the Swift Core ML detections by **IoU >=
-  0.95, equal class, |delta confidence| <= 0.02**, with no extra or missing
-  detections. These thresholds leave headroom for the two inference backends
-  (same weights); recorded measurements on real papers sat far inside them
-  (IoU 1.0000, delta confidence < 1e-4).
+  QDQ-INT8 output matches the ONNX reference in `tests/fixtures/layout-v41.json`
+  with IoU ≥ 0.95, equal class, confidence difference ≤ 0.02 and identical counts.
+  The same PDF pages run through `babeldoc-layout --cpu` supply FP16 references.
+  Quantization changes scores, duplicate boxes and low-confidence detections.
+  Each detection scoring at least 0.50 on either export must have a same-class
+  match on the other with IoU ≥ 0.80. Earlier 10-class IL fixtures stay fixed.
+
+Production inspects the source document's font IDs (including Form overrides)
+for dedicated math-variable fonts (`CMMI` / `LMMI` / `*Math*`) typesetting Latin
+math variable letters. Inline formulas use a strict 0.40 threshold for math-font
+documents and 0.25 for body-font-math documents. Algorithms use 0.45. Only
+uncovered inline boxes spanning at least a quarter of the text width or
+containing four non-space glyph centers become display math.
 
 Known limitation: `loadPDFPages` takes the media/crop boxes from the frontend
 IL, which on unrotated pages carries the crop box as the media box. For papers
@@ -137,7 +145,10 @@ macOS libc prints `0.000000`; the stream comparison canonicalizes that sign.
 MuPDF is AGPL-3.0 and ships as bytecode in `resources/wasm/babeldoc.wasm`; the
 corresponding source is the pinned MuPDF archive plus the patch recorded in
 `resources/wasm-manifest.json` (apply with `scripts/build-babeldoc-wasm.mjs`).
-zstd is BSD-3-Clause, onnxruntime is MIT, the DocLayout-YOLO ONNX model is
-Apache-2.0 (converted by `wybxc/DocLayout-YOLO-DocStructBench-onnx` from
-`juliozhao/DocLayout-YOLO-DocStructBench`), and the font licenses travel with
+The Freddie v4.1 layout model is trained on the `opendatalab/DocLayout-YOLO`
+(`AGPL-3.0`) architecture and distributed under `AGPL-3.0-only` alongside MuPDF
+(offline training datasets: `DocLayNet-v1.1` `CDLA-Permissive-1.0`,
+`OmniDocBench` `Apache-2.0`, `SWHL/CDLA` `MIT`, and open-access arXiv LaTeX
+renderings; only learned weights are shipped). zstd is BSD-3-Clause,
+onnxruntime is MIT, and the font licenses travel with
 the fonts in `runtime/fonts/licenses`. License texts live in `resources/licenses`.

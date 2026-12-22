@@ -16,8 +16,7 @@ export interface RuntimeManifest {
   schemaVersion: number
   kind: string
   layoutModel: RuntimeManifestFile & {
-    url: string
-    huggingFaceRepository: string
+    url?: string
     convertedFrom: string
     license: string
     [extra: string]: unknown

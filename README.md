@@ -79,7 +79,7 @@ User-authored data and translation outputs are written through a temporary file 
 ## PDF translation
 
 Born-digital PDFs without an arXiv source are translated by the bundled
-`BabelDocKit`: MuPDF runs as committed WebAssembly, DocLayout-YOLO runs through
+`BabelDocKit`: MuPDF runs as committed WebAssembly, the 12-class Freddie v4.1 QDQ-INT8 layout model runs through
 `onnxruntime-node`, and CPU-heavy stages execute in a worker thread. Model
 requests remain in the Electron main process so API keys never enter the
 worker. PDFs without an extractable text layer use `RebuildPDFKit` (page
