@@ -27,7 +27,7 @@ export const stageOrder: BabelDocStage[] = ['frontend', 'layout', 'paragraph', '
 
 /** Bumps whenever a structured stage (frontend..styles) changes its IL output,
  * invalidating persisted layout checkpoints. */
-export const structuredDocumentVersion = 1
+export const structuredDocumentVersion = 2
 
 /** Swift NativeBabelDocStage raw values, used for progress events. */
 export const stageDisplayNames: Record<BabelDocStage, string> = {

@@ -126,8 +126,11 @@ export function preprocessFormulaLayouts(page: ILPage): void {
 
 function groupCharacters(page: ILPage): ILPdfParagraph[] {
   const paragraphs: ILPdfParagraph[] = [...(page.pdf_paragraph ?? [])]
-  const fallbackBridges = fallbackLineBridges(page.page_layout ?? [])
-  const nestedBridges = nestedTextLayoutBridges(page.page_layout ?? [])
+  const layouts = page.page_layout ?? []
+  const duplicates = duplicateBodyOwners(layouts)
+  const distinct = layouts.filter(layout => layout.id === undefined || !duplicates.has(layout.id))
+  const lines = fallbackLineBridges(distinct)
+  const nestedBridges = nestedTextLayoutBridges(distinct)
   const areas = (page.pdf_character ?? [])
     .map((character) => boxCoordinates(character.visual_bbox?.box))
     .filter((box): box is NonNullable<typeof box> => box !== null)
@@ -140,9 +143,15 @@ function groupCharacters(page: ILPage): ILPdfParagraph[] {
   const isolatedParagraphByLayoutID = new Map<number, number>()
 
   for (const character of page.pdf_character ?? []) {
-    let layout = LayoutHelper.characterLayout(character, page.page_layout ?? [])
+    let layout = LayoutHelper.characterLayout(character, layouts)
+    if (layout?.id !== undefined) layout = duplicates.get(layout.id) ?? layout
+    if (layout?.name === 'plain text' && layout.id !== undefined && !pythonBool(character.vertical)) {
+      const line = lines.grazingLines.get(layout.id)?.find(candidate =>
+        LayoutHelper.coverage(character.visual_bbox?.box, candidate.box) >= 0.99)
+      if (line) layout = { id: line.id, name: line.class_name }
+    }
     if (layout?.name === 'fallback_line' && layout.id !== undefined) {
-      const bridged = fallbackBridges.get(layout.id)
+      const bridged = lines.owners.get(layout.id)
       if (bridged) layout = bridged
     }
     if (layout?.id !== undefined) {
@@ -229,14 +238,47 @@ function lastComposition(paragraph: ILPdfParagraph): ILPdfParagraphComposition |
   return compositions.length > 0 ? compositions[compositions.length - 1] : undefined
 }
 
+/** Share a paragraph owner without dropping glyphs only the wider box covers.
+ * The raw detection and character assignment records stay unchanged. */
+function duplicateBodyOwners(layouts: ILPageLayout[]): Map<number, CharacterLayout> {
+  const body = layouts.filter(layout => layout.class_name === 'plain text' && layout.id !== undefined)
+    .sort((a, b) => (b.conf ?? 0) - (a.conf ?? 0))
+  const kept: ILPageLayout[] = []
+  const owners = new Map<number, CharacterLayout>()
+  for (const layout of body) {
+    const a = boxCoordinates(layout.box)
+    if (layout.id === undefined || !a || a.x2 <= a.x || a.y2 <= a.y) continue
+    // High IoU alone can hide a whole extra line on a tall column.
+    const duplicate = kept.find(other => {
+      const b = boxCoordinates(other.box)
+      if (!b || Math.abs(a.x - b.x) > 6 || Math.abs(a.x2 - b.x2) > 6
+        || Math.abs(a.y - b.y) > 6 || Math.abs(a.y2 - b.y2) > 6) return false
+      const width = Math.min(a.x2, b.x2) - Math.max(a.x, b.x)
+      const height = Math.min(a.y2, b.y2) - Math.max(a.y, b.y)
+      if (width <= 0 || height <= 0) return false
+      const intersection = width * height
+      const union = (a.x2 - a.x) * (a.y2 - a.y) + (b.x2 - b.x) * (b.y2 - b.y) - intersection
+      return intersection >= 0.95 * union
+    })
+    if (duplicate) owners.set(layout.id, { id: duplicate.id, name: duplicate.class_name })
+    else kept.push(layout)
+  }
+  return owners
+}
+
+interface LineBridges {
+  owners: Map<number, CharacterLayout>
+  grazingLines: Map<number, ILPageLayout[]>
+}
+
 /** A detector text box can be a few points narrower than the physical PDF line;
  * hand such a fallback line to the strongly overlapping detector text layout. */
-function fallbackLineBridges(layouts: ILPageLayout[]): Map<number, CharacterLayout> {
+function fallbackLineBridges(layouts: ILPageLayout[]): LineBridges {
   const candidates = layouts.filter((layout) =>
     layout.class_name !== 'fallback_line'
     && layout.class_name !== 'isolate_formula'
     && LayoutHelper.isTextLayout({ id: layout.id, name: layout.class_name }))
-  const result = new Map<number, CharacterLayout>()
+  const result: LineBridges = { owners: new Map(), grazingLines: new Map() }
   if (candidates.length === 0) return result
 
   for (const fallback of layouts) {
@@ -257,6 +299,13 @@ function fallbackLineBridges(layouts: ILPageLayout[]): Map<number, CharacterLayo
       if (intersectionWidth <= 0 || intersectionHeight <= 0) continue
       const horizontalCoverage = intersectionWidth / fallbackWidth
       const verticalCoverage = intersectionHeight / fallbackHeight
+      // A rounded body edge can touch just the ascenders of the next physical line.
+      if (candidate.class_name === 'plain text' && candidate.id !== undefined
+        && horizontalCoverage >= 0.8 && verticalCoverage <= 0.2 && intersectionHeight <= 2) {
+        const lines = result.grazingLines.get(candidate.id) ?? []
+        lines.push(fallback)
+        result.grazingLines.set(candidate.id, lines)
+      }
       if (horizontalCoverage < 0.5 || verticalCoverage < 0.5) continue
       scores.push({ layout: candidate, score: horizontalCoverage * verticalCoverage })
     }
@@ -268,7 +317,7 @@ function fallbackLineBridges(layouts: ILPageLayout[]): Map<number, CharacterLayo
     const best = scores[0]
     if (!best || best.score < 0.5) continue
     if (scores.length > 1 && best.score - scores[1].score < 0.15) continue
-    result.set(fallback.id, { id: best.layout.id, name: best.layout.class_name })
+    result.owners.set(fallback.id, { id: best.layout.id, name: best.layout.class_name })
   }
   return result
 }
