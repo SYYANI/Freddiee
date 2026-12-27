@@ -137,6 +137,9 @@ export interface ModelProfile {
   maxTokens?: number
   thinkingMode?: LLMThinkingMode
   reasoningEffort?: LLMReasoningEffort
+  /** Reads images (scanned pages). Stored only when it differs from the default; see
+   * `modelAcceptsImages` in `shared/imageInput.ts`. */
+  acceptsImages?: boolean
   isEnabled: boolean
   lastTestedAt?: string
   createdAt: string
@@ -169,6 +172,8 @@ export interface AppSettings {
   lastSynchronizedSystemDarkMode?: boolean
   htmlModelId?: string
   pdfModelId?: string
+  /** The old "Scanned Page Model" choice. No longer written: page images go to the first
+   * model marked as accepting images, and the model chosen here counts as marked. */
   scannedPageModelId?: string
   assistantModelId?: string
   assistantWebSearch: boolean
@@ -322,6 +327,8 @@ export interface TranslationEvent {
   needsSetup?: boolean
   /** Set when a run stopped at this model's output token limit. */
   outputLimitModelId?: string
+  /** Set when a scanned PDF stopped because no model is marked as accepting images. */
+  needsImageModel?: boolean
   logPath?: string
   /** On a finished HTML run: the paragraphs left untranslated, in document order (their
    * `data-rp-segment-id`), so the reader can step through them. */
@@ -469,6 +476,14 @@ export interface ProviderTestResult {
   elapsedMs?: number
 }
 
+/** The outcome of Detect for "Accepts images". `error` says nothing about images (no key, the
+ * network, a timeout), so the setting is left as it was. */
+export type ImageInputDetection =
+  | { result: 'accepts-images'; saved: boolean }
+  | { result: 'cannot-read-image'; answer: string; saved: boolean }
+  | { result: 'rejected'; message: string; saved: boolean }
+  | { result: 'error'; message: string }
+
 export interface LatexExecutableStatus {
   name: string
   isAvailable: boolean
@@ -556,6 +571,8 @@ export interface FreddieAPI {
     saveModel(model: Omit<ModelProfile, 'id' | 'createdAt' | 'modifiedAt' | 'lastTestedAt'> & { id?: string }): Promise<ModelProfile>
     deleteModel(id: string): Promise<void>
     testModel(model: Omit<ModelProfile, 'createdAt' | 'modifiedAt' | 'lastTestedAt' | 'id'> & { id?: string }): Promise<ProviderTestResult>
+    /** Sends one small image of a number; a saved model keeps the result right away. */
+    detectImageInput(model: Omit<ModelProfile, 'createdAt' | 'modifiedAt' | 'lastTestedAt' | 'id'> & { id?: string }): Promise<ImageInputDetection>
     quickSetup(providerId: string, apiKey: string): Promise<ProviderTestResult>
     chooseDirectory(purpose: 'digest' | 'latex'): Promise<string | null>
     latexStatus(): Promise<LatexToolchainStatus>

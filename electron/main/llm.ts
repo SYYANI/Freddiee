@@ -2,6 +2,7 @@ import type { ChatMessage, LLMAPIStyle, LLMReasoningEffort, LLMThinkingMode, Mod
 import type { Translator } from '../../shared/i18n'
 import type { FreddieStore } from './store'
 import type { SecretStore } from './secrets'
+import { modelAcceptsImages, scannedPageCandidateIds } from '../../shared/imageInput'
 
 export type LLMMessagePart = { type: 'text'; text: string } | { type: 'image'; data: Uint8Array; mediaType: 'image/jpeg' | 'image/png' }
 export interface LLMMessage {
@@ -56,6 +57,10 @@ export function outputTokenLimitReason(apiStyle: LLMAPIStyle): string {
 
 export class RouteError extends Error {}
 
+/** Scanned pages need a model that reads images, and none is marked as accepting them.
+ * Not a setup problem: the reader links to the Models page instead of the quick setup. */
+export class NoImageModelError extends RouteError {}
+
 export interface ResolvedRoute {
   providerId: string
   providerName: string
@@ -71,7 +76,7 @@ export interface ResolvedRoute {
   reasoningEffort?: LLMReasoningEffort
 }
 
-export type RouteKind = 'html' | 'pdf' | 'assistant' | 'scanned'
+export type RouteKind = 'html' | 'pdf' | 'assistant'
 
 /** Resolves the model chosen for a task to its provider and stored key, as LLMRouteResolver does. */
 export async function resolveRoute(kind: RouteKind, store: FreddieStore, secrets: SecretStore, t: Translator): Promise<ResolvedRoute> {
@@ -80,9 +85,7 @@ export async function resolveRoute(kind: RouteKind, store: FreddieStore, secrets
     ? settings.htmlModelId
     : kind === 'pdf'
       ? settings.pdfModelId
-      : kind === 'assistant'
-        ? settings.assistantModelId ?? settings.htmlModelId
-        : settings.scannedPageModelId ?? settings.pdfModelId
+      : settings.assistantModelId ?? settings.htmlModelId
   if (!selected) {
     throw new RouteError(kind === 'html'
       ? t('Choose an HTML translation model in Settings first.')
@@ -109,6 +112,21 @@ export async function resolveModelRoute(selected: string, store: FreddieStore, s
   const apiKey = (await secrets.key(provider.id))?.trim()
   if (!apiKey) throw new RouteError(t('No API key is saved for provider “%@”.', provider.name))
   return routeFor(provider, model, apiKey)
+}
+
+/** The model that reads scanned pages, as native `resolveScannedPageRoute`: the first one
+ * marked as accepting images (`shared/imageInput.ts`), trying the models already routed
+ * somewhere (PDF first, since it translates the transcribed text) before any other model.
+ * A marked model that is disabled or has no key is skipped; its error is reported when
+ * nothing works. */
+export async function resolveScannedPageRoute(store: FreddieStore, secrets: SecretStore, t: Translator): Promise<ResolvedRoute> {
+  const { settings, models } = store.database
+  const marked = new Set(models.filter((model) => modelAcceptsImages(model, settings)).map((model) => model.id))
+  let firstError: unknown
+  for (const id of scannedPageCandidateIds(settings, models).filter((id) => marked.has(id))) {
+    try { return await resolveModelRoute(id, store, secrets, t) } catch (error) { firstError ??= error }
+  }
+  throw firstError ?? new NoImageModelError(t('Scanned pages are read from images, and none of your models is marked as accepting images. Turn on “Accepts images” for a vision model in Settings › Models.'))
 }
 
 /** Learning records use the learning model, then the reading assistant's, then the HTML

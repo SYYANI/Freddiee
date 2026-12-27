@@ -67,6 +67,7 @@ const api: FreddieAPI = {
     saveModel: (model) => invoke('settings:save-model', model),
     deleteModel: (id) => invoke('settings:delete-model', id),
     testModel: (model) => invoke('settings:test-model', model),
+    detectImageInput: (model) => invoke('settings:detect-image-input', model),
     quickSetup: (providerId, apiKey) => invoke('settings:quick-setup', providerId, apiKey),
     chooseDirectory: (purpose) => invoke('settings:choose-directory', purpose),
     latexStatus: () => invoke('settings:latex-status'),

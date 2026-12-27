@@ -7,7 +7,7 @@ import type { TranslationEvent } from '../shared/types'
 import type { Translator } from '../shared/i18n'
 import { firstAttachment } from '../shared/library'
 import { atomicWriteFile } from '../electron/main/files'
-import { complete, requestFor, resolveRoute, type LLMMessage, type ResolvedRoute } from '../electron/main/llm'
+import { complete, LLMError, requestFor, resolveRoute, resolveScannedPageRoute, type LLMMessage, type ResolvedRoute } from '../electron/main/llm'
 import type { FreddieStore } from '../electron/main/store'
 import type { SecretStore } from '../electron/main/secrets'
 import {
@@ -21,10 +21,24 @@ export * from './src'
 /** A vision model reasoning over several page images can think for minutes before answering. */
 const scannedPageTimeoutMs = 30 * 60_000
 
-/** Some compatible endpoints silently discard images. Verify the pixels reach the model. */
-export async function checkScannedPageModel(route: ResolvedRoute, signal: AbortSignal, t: Translator): Promise<void> {
+export type ImageInputProbeResult =
+  | { result: 'accepts-images' }
+  | { result: 'cannot-read-image'; answer: string }
+  | { result: 'rejected'; message: string }
+
+/** Client errors that say nothing about images: the key, a timeout, rate limits. */
+const inconclusiveStatuses = new Set([401, 403, 408, 429])
+
+/**
+ * Tells whether a model reads images with one real request, as native `LLMImageInputProbe`:
+ * a small picture of a random number, and the question what number it shows. Only reading
+ * the number back counts; endpoints that silently drop images still pass the text on, but
+ * the model cannot know the number. A server that turns the image request down (another
+ * 4xx) means the model does not accept images. Throws when the outcome says nothing about
+ * images: no key, the network, a timeout, a server error, cancellation.
+ */
+export async function detectImageInput(route: ResolvedRoute, signal: AbortSignal, digits = String(randomInt(1000, 10000))): Promise<ImageInputProbeResult> {
   signal.throwIfAborted()
-  const digits = String(randomInt(1000, 10000))
   const canvas = createCanvas(240, 100)
   const context = canvas.getContext('2d')
   context.fillStyle = 'white'
@@ -45,13 +59,30 @@ export async function checkScannedPageModel(route: ResolvedRoute, signal: AbortS
     answer = response.text
   } catch (error) {
     signal.throwIfAborted()
-    throw new Error(t('Could not check image input for “%@”. Check the provider connection and the Scanned Page Model in Settings > Reader. %@', route.modelName, error instanceof Error ? error.message : String(error)))
+    const status = error instanceof LLMError ? error.status : undefined
+    if (status !== undefined && status >= 400 && status < 500 && !inconclusiveStatuses.has(status)) {
+      return { result: 'rejected', message: error instanceof Error ? error.message : String(error) }
+    }
+    throw error
   }
   signal.throwIfAborted()
   const numbers = answer.normalize('NFKC').match(/\d+/g)
-  if (!numbers || numbers.some((number) => number !== digits)) {
-    throw new Error(t('“%@” could not read the test image. In Settings > Reader, choose a Scanned Page Model that supports image input and try again.', route.modelName))
+  return numbers && numbers.every((number) => number === digits) ? { result: 'accepts-images' } : { result: 'cannot-read-image', answer }
+}
+
+/** Some compatible endpoints silently discard images. Before the first uncached page, check
+ * that the pixels reach the model marked as accepting images. */
+export async function checkScannedPageModel(route: ResolvedRoute, signal: AbortSignal, t: Translator): Promise<void> {
+  let probe: ImageInputProbeResult
+  try {
+    probe = await detectImageInput(route, signal)
+  } catch (error) {
+    signal.throwIfAborted()
+    throw new Error(t('Could not check image input for “%@”. Check the provider connection and try again. %@', route.modelName, error instanceof Error ? error.message : String(error)))
   }
+  if (probe.result === 'accepts-images') return
+  const message = t('“%@” could not read the test image. In Settings › Models, turn off “Accepts images” for it or mark a model that reads images, then try again.', route.modelName)
+  throw new Error(probe.result === 'rejected' ? `${message} ${probe.message}` : message)
 }
 
 /** Sends RebuildPDFKit's requests through a resolved provider route; the key never leaves the main process. */
@@ -174,7 +205,7 @@ export async function runScannedTranslation(options: {
   const attachment = firstAttachment(store.attachments(paperId), 'pdf')
   if (!attachment) throw new Error(t('No PDF attachment is available for this paper.'))
   const inputPath = store.attachmentPath(paperId, attachment.id)
-  const transcriptionRoute = await resolveRoute('scanned', store, secrets, t)
+  const transcriptionRoute = await resolveScannedPageRoute(store, secrets, t)
   const translationRoute = await resolveRoute('pdf', store, secrets, t)
   const compiler = new XeLaTeXCompiler(xelatexPath, { signal })
   const artifacts = join(store.paperDirectory(paperId), 'Resources', 'ScanRebuild')

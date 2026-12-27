@@ -10,7 +10,7 @@ import type { BabelDocTranslationDiagnostics, TranslationEvent } from '../../sha
 import type { Translator } from '../../shared/i18n'
 import { firstAttachment, latestAttachment } from '../../shared/library'
 import { atomicWriteFile } from './files'
-import { complete, OutputTokenLimitError, outputTokenLimitReason, requestFor, resolveRoute, RouteError, type ResolvedRoute } from './llm'
+import { complete, NoImageModelError, OutputTokenLimitError, outputTokenLimitReason, requestFor, resolveRoute, RouteError, type ResolvedRoute } from './llm'
 import { runLatexTranslation } from '../../LaTeXTransKit'
 import { runScannedTranslation } from '../../RebuildPDFKit'
 import {
@@ -363,8 +363,9 @@ export class TranslationService {
     }
     const message = error instanceof OutputTokenLimitError ? outputTokenLimitMessage(error, t) : error instanceof Error ? error.message : String(error)
     this.emit({
-      paperId, kind, type: 'failed', message, needsSetup: error instanceof RouteError, logPath,
-      outputLimitModelId: error instanceof OutputTokenLimitError ? error.modelId : undefined
+      paperId, kind, type: 'failed', message, needsSetup: error instanceof RouteError && !(error instanceof NoImageModelError), logPath,
+      outputLimitModelId: error instanceof OutputTokenLimitError ? error.modelId : undefined,
+      needsImageModel: error instanceof NoImageModelError || undefined
     })
   }
 

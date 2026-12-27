@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { checkScannedPageModel, FreddieRebuildModelClient, type RebuildCompletionRequest } from '../RebuildPDFKit'
+import { checkScannedPageModel, detectImageInput, FreddieRebuildModelClient, type RebuildCompletionRequest } from '../RebuildPDFKit'
 import type { ResolvedRoute } from '../electron/main/llm'
 import { createTranslator } from '../shared/i18n'
 
@@ -47,7 +47,7 @@ describe('scanned page image input', () => {
     const fetch = vi.fn().mockResolvedValueOnce(reply(answer))
     vi.stubGlobal('fetch', fetch)
     const model = client()
-    await Promise.all([1, 2].map(() => expect(model.complete(page)).rejects.toThrow(/custom-alias.*扫描页模型/)))
+    await Promise.all([1, 2].map(() => expect(model.complete(page)).rejects.toThrow(/custom-alias.*支持图像输入/)))
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -81,5 +81,26 @@ describe('scanned page image input', () => {
     controller.abort(new Error('cancelled'))
     await expect(client(controller.signal).complete(page)).rejects.toThrow('cancelled')
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells a model that reads images from one that does not, and a turned-down image from other errors', async () => {
+    const signal = new AbortController().signal
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(reply('7352')))
+    await expect(detectImageInput(route, signal)).resolves.toEqual({ result: 'accepts-images' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(reply('I see a picture of 1234.')))
+    await expect(detectImageInput(route, signal)).resolves.toEqual({ result: 'cannot-read-image', answer: 'I see a picture of 1234.' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('image input is not supported', { status: 400 })))
+    await expect(detectImageInput(route, signal)).resolves.toMatchObject({ result: 'rejected', message: expect.stringContaining('image input is not supported') })
+    for (const status of [401, 403, 429, 500]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('nope', { status })))
+      await expect(detectImageInput(route, signal)).rejects.toThrow(`HTTP ${status}`)
+    }
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('fetch failed')))
+    await expect(detectImageInput(route, signal)).rejects.toThrow('fetch failed')
+  })
+
+  it('stops the run with the server message when the marked model turns the image down', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('images are not supported', { status: 400 })))
+    await expect(client().complete(page)).rejects.toThrow(/custom-alias.*支持图像输入.*images are not supported/)
   })
 })

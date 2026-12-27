@@ -43,6 +43,8 @@ interface TranslationRun {
   outcome?: CapsulePhase
   needsSetup?: boolean
   outputLimitModelId?: string
+  /** No model is marked as accepting images; the status row links to the Models page. */
+  needsImageModel?: boolean
   logPath?: string
   kind?: 'html' | 'latex' | 'scan' | 'babeldoc'
 }
@@ -360,7 +362,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       if (event.type === 'progress_update') next = { ...next, working: true, message: event.message, completed: event.completed, total: event.total, summary: event.summary }
       if (event.type === 'finished') next = { working: false, cancelling: false, message: event.message, outcome: { kind: 'completed' }, kind: next.kind }
       if (event.type === 'cancelled') next = { working: false, cancelling: false, message: event.message, outcome: { kind: 'cancelled' }, kind: next.kind }
-      if (event.type === 'failed') next = { working: false, cancelling: false, message: event.message, needsSetup: event.needsSetup, outputLimitModelId: event.outputLimitModelId, logPath: event.logPath, kind: next.kind }
+      if (event.type === 'failed') next = { working: false, cancelling: false, message: event.message, needsSetup: event.needsSetup, outputLimitModelId: event.outputLimitModelId, needsImageModel: event.needsImageModel, logPath: event.logPath, kind: next.kind }
       return { ...current, [event.paperId]: next }
     })
     if (event.kind === 'html' && (event.type === 'status' || event.type === 'progress') && !event.completed) {
@@ -724,8 +726,8 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
       return
     }
     const cost = window.freddie.platform === 'darwin'
-      ? t('Page images go to the model chosen for scanned pages in Settings > Reader, which must accept images. Expect about a minute and 50,000 tokens per page (%d pages). Finished pages are saved, so running it again only pays for new pages. XeLaTeX (MacTeX) is required.', originalPageCount)
-      : t('Page images go to the model chosen for scanned pages in Settings > Reader, which must accept images. Expect about a minute and 50,000 tokens per page (%d pages). Finished pages are saved, so running it again only pays for new pages. XeLaTeX (TeX Live or MiKTeX) is required.', originalPageCount)
+      ? t('Page images go to the first model marked “Accepts images” in Settings > Models. Expect about a minute and 50,000 tokens per page (%d pages). Finished pages are saved, so running it again only pays for new pages. XeLaTeX (MacTeX) is required.', originalPageCount)
+      : t('Page images go to the first model marked “Accepts images” in Settings > Models. Expect about a minute and 50,000 tokens per page (%d pages). Finished pages are saved, so running it again only pays for new pages. XeLaTeX (TeX Live or MiKTeX) is required.', originalPageCount)
     const detail = translatedLastPage > 0
       ? t('Translated pages 1–%@ of %@.', String(translatedLastPage), String(originalPageCount))
       : confirmed
@@ -1133,7 +1135,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
         )}
         {paper && !isWorking && statusMessage && (
           <div className="status-row">
-            <span className={`status-message ${run?.logPath || run?.needsSetup || run?.outputLimitModelId || /error|错误|failed|失败|无法|Unable/i.test(statusMessage) ? 'error' : ''}`}>{statusMessage}</span>
+            <span className={`status-message ${run?.logPath || run?.needsSetup || run?.outputLimitModelId || run?.needsImageModel || /error|错误|failed|失败|无法|Unable/i.test(statusMessage) ? 'error' : ''}`}>{statusMessage}</span>
             <span className="spacer" />
             {skippedSegments && skippedSegments.paperId === paper.id && skippedSegments.message === statusMessage && (
               <button type="button" className="link-button" title={t('Scroll to the next paragraph this translation skipped.')} onClick={showNextSkippedSegment}>
@@ -1141,7 +1143,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
               </button>
             )}
             {run?.needsSetup && <button type="button" className="link-button" onClick={() => void window.freddie.settings.openSettings('general')}>{t('Set Up Translation…')}</button>}
-            {run?.outputLimitModelId && <button type="button" className="link-button" onClick={() => void window.freddie.settings.openSettings('models', run.outputLimitModelId)}>{t('Model Settings…')}</button>}
+            {(run?.outputLimitModelId || run?.needsImageModel) && <button type="button" className="link-button" onClick={() => void window.freddie.settings.openSettings('models', run.outputLimitModelId ?? settings.pdfModelId)}>{t('Model Settings…')}</button>}
             {run?.logPath && <IconButton icon="doc.text" size={14} label={t('Show LaTeX Compilation Log')} onClick={() => void window.freddie.translation.revealLog(run.logPath!)} />}
             {paper && hasLatexSource && <IconButton icon="folder" size={14} label={t('Reveal Translated LaTeX Source')} onClick={() => void window.freddie.translation.revealLatexSource(paper.id)} />}
             <IconButton icon="doc.on.doc" size={14} label={t('Copy Message')} onClick={() => void window.freddie.shell.copyText(statusMessage)} />

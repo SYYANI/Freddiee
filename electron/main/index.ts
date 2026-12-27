@@ -21,6 +21,7 @@ import type {
   PdfAnnotationRecord,
   ProviderProfile,
   ProviderTestResult,
+  ImageInputDetection,
   ReadingState,
   TranslationDisplayMode,
   WindowRoute,
@@ -43,6 +44,7 @@ import { AssistantService } from './assistant'
 import { safeFileName, atomicWriteFile } from './files'
 import { ImportError, PaperImporter, readPDFMetadata } from './importer'
 import { complete, completeStreaming, LLMError, resolveAgentRoute, resolveLearningRoute, routeFor } from './llm'
+import { detectImageInput, type ImageInputProbeResult } from '../../RebuildPDFKit'
 import { AgentService, sanitizeAgentLaunch, sanitizeAgentSelection } from './agent'
 import { AgentStore } from './agentStore'
 import { AgentToolkit, PassageIndexStore } from './agentToolkit'
@@ -804,6 +806,7 @@ function registerIpc(): void {
       maxTokens: finiteOrUndefined(input.maxTokens),
       thinkingMode: input.thinkingMode === 'enabled' || input.thinkingMode === 'disabled' ? input.thinkingMode : undefined,
       reasoningEffort: (['low', 'high', 'max'] as const).includes(input.reasoningEffort!) ? input.reasoningEffort : undefined,
+      acceptsImages: typeof input.acceptsImages === 'boolean' ? input.acceptsImages : undefined,
       isEnabled: Boolean(input.isEnabled)
     })
     return model
@@ -817,6 +820,34 @@ function registerIpc(): void {
     const result = await testCompletion(provider.baseURL, provider.apiStyle, key, input)
     if (result.ok && isUUID(input.id)) await store.markModelTested(input.id)
     return result
+  })
+  handle('settings:detect-image-input', async (_event, input: ModelProfile): Promise<ImageInputDetection> => {
+    if (!isUUID(input.providerId) || !store.database.providers.some((provider) => provider.id === input.providerId)) {
+      return { result: 'error', message: translator('Select a provider for the model.') }
+    }
+    const provider = store.storedProvider(input.providerId)
+    const key = await secrets.key(provider.id)
+    if (!key) return { result: 'error', message: translator('No API key is saved for provider “%@”.', provider.name) }
+    const modelName = String(input.modelName ?? '').trim() || String(input.name ?? '').trim()
+    if (!modelName) return { result: 'error', message: translator('Model name cannot be empty.') }
+    let probe: ImageInputProbeResult
+    try {
+      probe = await detectImageInput(routeFor(provider, {
+        id: isUUID(input.id) ? input.id : '',
+        modelName,
+        temperature: finiteOrUndefined(input.temperature),
+        topP: finiteOrUndefined(input.topP),
+        maxTokens: finiteOrUndefined(input.maxTokens),
+        thinkingMode: input.thinkingMode === 'enabled' || input.thinkingMode === 'disabled' ? input.thinkingMode : undefined,
+        reasoningEffort: (['low', 'high', 'max'] as const).includes(input.reasoningEffort!) ? input.reasoningEffort : undefined
+      }, key), AbortSignal.timeout(180_000))
+    } catch (error) {
+      return { result: 'error', message: error instanceof Error ? error.message : String(error) }
+    }
+    // Like native Detect: a saved model keeps the result right away, a new one when saved.
+    const saved = isUUID(input.id) && store.database.models.some((model) => model.id === input.id)
+    if (saved) await store.setModelAcceptsImages(input.id, probe.result === 'accepts-images')
+    return { ...probe, saved }
   })
   handle('settings:quick-setup', async (_event, providerId: string, apiKey: string) => {
     const descriptor = builtInProviders.find((provider) => provider.id === providerId)
@@ -1223,7 +1254,8 @@ function sanitizeSettings(patch: Partial<AppSettings>): Partial<AppSettings> {
   assign('showPDFZoomControls', isBoolean)
   assign('pdfHandToolEnabled', isBoolean)
   assign('latexTranslationEnabled', isBoolean)
-  for (const key of ['htmlModelId', 'pdfModelId', 'scannedPageModelId', 'assistantModelId', 'learningModelId', 'agentModelId', 'lastOpenedPaperId', 'currentWritingId'] as const) assign(key, optionalUUID)
+  // scannedPageModelId is read only for old settings (it marks that model as accepting images).
+  for (const key of ['htmlModelId', 'pdfModelId', 'assistantModelId', 'learningModelId', 'agentModelId', 'lastOpenedPaperId', 'currentWritingId'] as const) assign(key, optionalUUID)
   assign('agentWebSearch', isBoolean)
   assign('learningAutoOrganize', isBoolean)
   assign('assistantWebSearch', isBoolean)

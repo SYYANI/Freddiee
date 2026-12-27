@@ -16,6 +16,7 @@ import type {
   ReadingState
 } from '../../shared/types'
 import { defaultDigestTemplate } from '../../shared/digest'
+import { storedAcceptsImages } from '../../shared/imageInput'
 import { atomicWriteFile } from './files'
 
 export const schemaVersion = 12
@@ -440,15 +441,32 @@ export class FreddieStore {
     const timestamp = now()
     const existing = input.id ? this.data.models.find((item) => item.id === input.id) : undefined
     if (existing) {
-      for (const key of ['temperature', 'topP', 'maxTokens', 'thinkingMode', 'reasoningEffort'] as const) delete existing[key]
+      for (const key of ['temperature', 'topP', 'maxTokens', 'thinkingMode', 'reasoningEffort', 'acceptsImages'] as const) delete existing[key]
       Object.assign(existing, input, { modifiedAt: timestamp })
+      this.normalizeAcceptsImages(existing)
       await this.commit()
       return structuredClone(existing)
     }
     const model: ModelProfile = { ...input, id: input.id ?? randomUUID(), createdAt: timestamp, modifiedAt: timestamp }
+    this.normalizeAcceptsImages(model)
     this.data.models.push(model)
     await this.commit()
     return structuredClone(model)
+  }
+
+  /** Keeps a Detect result for a saved model without touching its other fields. */
+  async setModelAcceptsImages(id: string, acceptsImages: boolean): Promise<void> {
+    const model = this.data.models.find((item) => item.id === id)
+    if (!model) return
+    model.acceptsImages = acceptsImages
+    this.normalizeAcceptsImages(model)
+    await this.commit()
+  }
+
+  private normalizeAcceptsImages(model: ModelProfile): void {
+    const stored = storedAcceptsImages(model.id, model.acceptsImages, this.data.settings)
+    if (stored === undefined) delete model.acceptsImages
+    else model.acceptsImages = stored
   }
 
   async markModelTested(id: string): Promise<void> {

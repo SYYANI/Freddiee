@@ -15,18 +15,18 @@ const extraZhHans: Record<string, string> = {
   'Page Transcription and Review Model': '页面转写与校对模型',
   'Use Document Translation Model': '使用文档翻译模型',
   'Checking image input for “%@”…': '正在检测“%1$@”能否读取图像…',
-  'Could not check image input for “%@”. Check the provider connection and the Scanned Page Model in Settings > Reader. %@':
-    '无法验证“%1$@”的图像输入能力。请检查服务连接，并确认“设置 > 阅读器”中的扫描页模型支持图像输入。%2$@',
-  '“%@” could not read the test image. In Settings > Reader, choose a Scanned Page Model that supports image input and try again.':
-    '“%1$@”未能读出测试图中的数字。请在“设置 > 阅读器”中选择支持图像输入的扫描页模型后重试。',
-  'Translating a scanned PDF sends each page image to this model, which must accept image input; the document translation model then translates the transcribed text.':
-    '翻译扫描版 PDF 时，每页图像会发送给该模型（必须支持图像输入）转写与校对，再由文档翻译模型翻译转写后的文本。',
+  'Could not check image input for “%@”. Check the provider connection and try again. %@':
+    '无法验证“%1$@”的图像输入能力。请检查服务连接后重试。%2$@',
+  '“%@” could not read the test image. In Settings › Models, turn off “Accepts images” for it or mark a model that reads images, then try again.':
+    '“%1$@”未能读出测试图中的数字。请在“设置 › 模型”中取消它的“支持图像输入”，或为能读取图像的模型勾选此项，然后重试。',
   'Lower concurrency if your provider reports rate limits.': '如果 Provider 提示触发速率限制，可调低并发数。',
   'API keys are encrypted with the operating system’s credential storage. Leaving the API key field blank while editing keeps the saved key.':
     'API 密钥由操作系统的凭据存储加密保存。编辑时将 API 密钥留空会保留已保存的密钥。',
   'TeX Distribution': 'TeX 发行版',
-  'Page images go to the model chosen for scanned pages in Settings > Reader, which must accept images. Expect about a minute and 50,000 tokens per page (%d pages). Finished pages are saved, so running it again only pays for new pages. XeLaTeX (TeX Live or MiKTeX) is required.':
-    '页面图像会发送给“设置 > 阅读器”中为扫描页选择的模型，该模型必须支持图像输入。每页大约需要 1 分钟、5 万 token（共 %1$d 页）。已完成的页面会保存，再次运行只为新页面计费。需要安装 XeLaTeX（TeX Live 或 MiKTeX）。',
+  'Page images go to the first model marked “Accepts images” in Settings > Models. Expect about a minute and 50,000 tokens per page (%d pages). Finished pages are saved, so running it again only pays for new pages. XeLaTeX (MacTeX) is required.':
+    '页面图像会发送给“设置 > 模型”中第一个勾选了“支持图像输入”的模型。每页大约需要 1 分钟、5 万 token（共 %1$d 页）。已完成的页面会保存，再次运行只为新页面计费。需要安装 XeLaTeX（MacTeX）。',
+  'Page images go to the first model marked “Accepts images” in Settings > Models. Expect about a minute and 50,000 tokens per page (%d pages). Finished pages are saved, so running it again only pays for new pages. XeLaTeX (TeX Live or MiKTeX) is required.':
+    '页面图像会发送给“设置 > 模型”中第一个勾选了“支持图像输入”的模型。每页大约需要 1 分钟、5 万 token（共 %1$d 页）。已完成的页面会保存，再次运行只为新页面计费。需要安装 XeLaTeX（TeX Live 或 MiKTeX）。',
   'Scanned PDF translation needs XeLaTeX. Install TeX Live or MiKTeX, or choose its folder in Settings > LaTeX.':
     '翻译扫描版 PDF 需要 XeLaTeX。请安装 TeX Live 或 MiKTeX，或在“设置 > LaTeX”中选择它所在的目录。',
   'XeLaTeX is missing a package or font that scanned PDF translation needs. Install the full TeX Live, or add the package with tlmgr or the MiKTeX Console. %@':

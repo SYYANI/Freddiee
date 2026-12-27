@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SyncConflictChoice, SyncStatus } from '../../shared/sync'
 import type { AppSettings, LatexToolchainStatus, LLMAPIStyle, LLMReasoningEffort, LLMThinkingMode, ModelProfile, ProviderProfile } from '../../shared/types'
 import { defaultDigestTemplate, digestPlaceholders } from '../../shared/digest'
+import { modelAcceptsImages, scannedPageModel } from '../../shared/imageInput'
 import { formatDate, useApp, useLanguage } from '../app/context'
 import { confirmDestructive, errorText, popupMenu } from '../app/native'
 import { Button, Checkbox, ProgressBar, Spinner, Switch } from '../ui/controls'
@@ -276,6 +277,8 @@ function ReaderTab(): JSX.Element {
   const { snapshot, t } = useApp()
   const settings = snapshot.settings
   const choices = useModelChoices()
+  const scannedModel = scannedPageModel(settings, snapshot.models, snapshot.providers)
+  const modelTitle = (model: ModelProfile): string => `${snapshot.providers.find((provider) => provider.id === model.providerId)?.name ?? '?'} / ${model.name}`
   return (
     <div className="settings-form">
       <FormSection title={t('HTML Typography')}>
@@ -313,8 +316,8 @@ function ReaderTab(): JSX.Element {
         <FormRow label={t('PDF/BabelDOC Model')}>
           <MenuPicker label={t('PDF/BabelDOC Model')} value={settings.pdfModelId ?? ''} onChange={(value) => save({ pdfModelId: value || undefined })} options={[{ value: '', title: t('Not Selected') }, ...choices]} />
         </FormRow>
-        <FormRow label={<InfoLabel title={t('Scanned Page Model')} message={t('Translating a scanned PDF sends each page image to the scanned page model, which must accept image input; the PDF/BabelDOC model then translates the transcribed text.')} />}>
-          <MenuPicker label={t('Scanned Page Model')} value={settings.scannedPageModelId ?? ''} onChange={(value) => save({ scannedPageModelId: value || undefined })} options={[{ value: '', title: t('Use PDF/BabelDOC Model') }, ...choices]} />
+        <FormRow label={<InfoLabel title={t('Scanned Pages')} message={t('Translating a scanned PDF sends each page image to the first model marked “Accepts images” in Models, starting with the PDF/BabelDOC model; the PDF/BabelDOC model then translates the transcribed text.')} />}>
+          <span className="secondary">{scannedModel ? modelTitle(scannedModel) : t('No model accepts images')}</span>
         </FormRow>
         <FormRow label={t('Reading Assistant Model')}>
           <MenuPicker label={t('Reading Assistant Model')} value={settings.assistantModelId ?? ''} onChange={(value) => save({ assistantModelId: value || undefined })} options={[{ value: '', title: t('Use HTML Model') }, ...choices]} />
@@ -651,11 +654,12 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
   const models = useMemo(() => [...snapshot.models].sort((a, b) => `${providerName(a.providerId)} ${a.name}`.localeCompare(`${providerName(b.providerId)} ${b.name}`)), [snapshot.models, snapshot.providers])
   const [selectedId, setSelectedId] = useState<string | undefined>(models[0]?.id)
   const selected = models.find((model) => model.id === selectedId)
-  interface ModelForm { providerId: string; name: string; modelName: string; isEnabled: boolean; thinkingMode: LLMThinkingMode | ''; reasoningEffort: LLMReasoningEffort | ''; temperature: string; topP: string; maxTokens: string }
-  const blank: ModelForm = { providerId: '', name: '', modelName: '', isEnabled: true, thinkingMode: '', reasoningEffort: '', temperature: '', topP: '', maxTokens: '' }
+  interface ModelForm { providerId: string; name: string; modelName: string; isEnabled: boolean; acceptsImages: boolean; thinkingMode: LLMThinkingMode | ''; reasoningEffort: LLMReasoningEffort | ''; temperature: string; topP: string; maxTokens: string }
+  const blank: ModelForm = { providerId: '', name: '', modelName: '', isEnabled: true, acceptsImages: false, thinkingMode: '', reasoningEffort: '', temperature: '', topP: '', maxTokens: '' }
   const [form, setForm] = useState<ModelForm>(blank)
   const [status, setStatus] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
+  const [detecting, setDetecting] = useState(false)
 
   const apply = (model?: ModelProfile): void => {
     setForm(model ? {
@@ -663,6 +667,7 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
       name: model.name,
       modelName: model.modelName,
       isEnabled: model.isEnabled,
+      acceptsImages: modelAcceptsImages(model, snapshot.settings),
       thinkingMode: model.thinkingMode ?? '',
       reasoningEffort: model.reasoningEffort ?? '',
       temperature: model.temperature?.toString() ?? '',
@@ -691,6 +696,7 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
       name: form.name,
       modelName: form.modelName,
       isEnabled: form.isEnabled,
+      acceptsImages: form.acceptsImages,
       thinkingMode: form.thinkingMode || undefined,
       reasoningEffort: form.thinkingMode === 'disabled' ? undefined : form.reasoningEffort || undefined,
       temperature: number(form.temperature, t('Temperature'), false),
@@ -719,6 +725,29 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
       setStatus(errorText(error))
     } finally {
       setTesting(false)
+    }
+  }
+
+  const detectImages = async (): Promise<void> => {
+    setDetecting(true)
+    setStatus(t('Sending a test image...'))
+    try {
+      const detection = await window.freddie.settings.detectImageInput({ id: selectedId, ...parsed() })
+      if (detection.result === 'error') {
+        setStatus(detection.message)
+        return
+      }
+      const message = detection.result === 'accepts-images'
+        ? t('The model read the number in the test image, so it accepts images.')
+        : detection.result === 'cannot-read-image'
+          ? t('The model answered without the number in the test image, so it does not read images.')
+          : t('The server turned down the test image, so the model does not accept images: %@', detection.message)
+      setForm((current) => ({ ...current, acceptsImages: detection.result === 'accepts-images' }))
+      setStatus(detection.saved ? message : `${message} ${t('Save the model to keep this setting.')}`)
+    } catch (error) {
+      setStatus(errorText(error))
+    } finally {
+      setDetecting(false)
     }
   }
 
@@ -761,6 +790,14 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
           <FormRow stacked><FieldRow label={t('Provider')}><MenuPicker label={t('Provider')} value={form.providerId} onChange={(providerId) => setForm({ ...form, providerId })} options={providerOptions} /></FieldRow></FormRow>
           <FormRow stacked><FieldRow label={t('Profile name')}><TextInput label={t('Profile name')} value={form.name} onChange={(name) => setForm({ ...form, name })} /></FieldRow></FormRow>
           <FormRow stacked><FieldRow label={t('Model name')} help={t('Profile name is only for display inside Freddie. Model name must match the real model identifier accepted by your provider.')}><TextInput label={t('Model name')} value={form.modelName} onChange={(modelName) => setForm({ ...form, modelName })} /></FieldRow></FormRow>
+          <FormRow stacked>
+            <FieldRow label={t('Accepts images')} help={t('Turn this on for a model that reads images. Scanned PDFs are translated by reading each page image, so they need one such model; the first one in your routes is used. Detect sends one small image with a number and checks that the model reads it back.')}>
+              <div className="button-row">
+                <Checkbox label={t('Accepts images')} checked={form.acceptsImages} onChange={(acceptsImages) => setForm({ ...form, acceptsImages })} />
+                <Button disabled={detecting || testing} title={t('Send one small image to find out whether this model reads images.')} onClick={() => void detectImages()}>{detecting ? t('Detecting...') : t('Detect')}</Button>
+              </div>
+            </FieldRow>
+          </FormRow>
           <FormRow stacked><FieldRow label={t('Enabled')}><Checkbox label={t('Enabled')} checked={form.isEnabled} onChange={(isEnabled) => setForm({ ...form, isEnabled })} /></FieldRow></FormRow>
           <FormRow stacked>
             <Disclosure key={reveal?.token ?? 0} title={t('Advanced Parameters')} initiallyOpen={reveal !== undefined}>
@@ -779,7 +816,7 @@ function ModelsTab({ reveal }: { reveal?: ModelReveal }): JSX.Element {
         <div className="detail-actions">
           <div className="button-row">
             <Button onClick={() => apply(selected)}>{t('Reset')}</Button>
-            <Button disabled={testing} onClick={() => void test()}>{testing ? t('Testing...') : t('Test')}</Button>
+            <Button disabled={testing || detecting} onClick={() => void test()}>{testing ? t('Testing...') : t('Test')}</Button>
             <Button prominent onClick={() => void saveModel()}>{t('Save')}</Button>
           </div>
           {selected?.lastTestedAt && <FormNote>{t('Last tested: %@', formatDate(selected.lastTestedAt, language))}</FormNote>}
