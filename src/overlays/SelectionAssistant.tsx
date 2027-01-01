@@ -14,7 +14,7 @@ export function selectionIdentity(selection: NoteSelectionContext): string {
   return JSON.stringify([selection.attachmentId, selection.pageIndex, selection.htmlSelector, quote])
 }
 
-export function SelectionAssistant({ paperId, selection, leaving = false, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation, onAskAgent, onCollectForAgent }: {
+export function SelectionAssistant({ paperId, selection, leaving = false, conversationIdentity, autoAction, language, model, container, onConversationSaved, onInteraction, onDismiss, onSaveNote, onQuoteInWriting, onSourceActivated, onOpenCitation, onAskAgent, onCollectForAgent, onCreateArtifact }: {
   paperId: string
   selection: NoteSelectionContext
   /** The selection was dismissed: play the exit animation and ignore input until it unmounts. */
@@ -35,6 +35,8 @@ export function SelectionAssistant({ paperId, selection, leaving = false, conver
   onAskAgent?: (selection: NoteSelectionContext, question?: string) => void
   /** Option-click on Ask Agent sets the passage aside instead of asking right away. */
   onCollectForAgent?: (selection: NoteSelectionContext) => void
+  /** Create Artifact; Option-click asks for a Python exercise. */
+  onCreateArtifact?: (selection: NoteSelectionContext, exercise: boolean) => void
 }): JSX.Element {
   const t = useT()
   // Preserve the stored identity format for conversations saved by earlier versions.
@@ -401,6 +403,9 @@ export function SelectionAssistant({ paperId, selection, leaving = false, conver
             }} />}
           {onCollectForAgent && <CircleButton icon="plus" label={t('Add to Context')}
             onClick={() => onCollectForAgent(selection)} />}
+          {onCreateArtifact && <CircleButton icon="chevron.left.forwardslash.chevron.right" label={t('Create Artifact')}
+            description={t('Create Artifact (Option-click for a Python exercise)')}
+            onClick={(event) => onCreateArtifact(selection, event.altKey)} />}
           {onQuoteInWriting && (
             <>
               <span className="assistant-divider" />

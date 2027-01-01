@@ -9,8 +9,9 @@ import { Button, Checkbox, ProgressBar, Spinner, Switch } from '../ui/controls'
 import { Disclosure, FieldRow, FormNote, FormRow, FormSection, MenuPicker, Stepper, TextInput } from '../ui/form'
 import { Icon } from '../ui/Icon'
 import { InfoLabel } from '../ui/InfoButton'
+import { PracticeSettingsTab } from '../practice/PracticeSettings'
 
-type Tab = 'general' | 'reader' | 'sync' | 'latex' | 'digest' | 'providers' | 'models'
+type Tab = 'general' | 'reader' | 'sync' | 'latex' | 'digest' | 'practice' | 'providers' | 'models'
 
 const tabs: Array<{ id: Tab; title: string; icon: string }> = [
   { id: 'general', title: 'General', icon: 'gearshape' },
@@ -18,6 +19,7 @@ const tabs: Array<{ id: Tab; title: string; icon: string }> = [
   { id: 'sync', title: 'Sync', icon: 'arrow.triangle.2.circlepath' },
   { id: 'latex', title: 'LaTeX', icon: 'text.document' },
   { id: 'digest', title: 'Digest', icon: 'doc.plaintext' },
+  { id: 'practice', title: 'Artifacts', icon: 'chevron.left.forwardslash.chevron.right' },
   { id: 'providers', title: 'Providers', icon: 'network' },
   { id: 'models', title: 'Models', icon: 'sparkles.rectangle.stack' }
 ]
@@ -86,6 +88,7 @@ export function SettingsWindow(): JSX.Element {
         {tab === 'sync' && <SyncTab />}
         {tab === 'latex' && <LatexTab />}
         {tab === 'digest' && <DigestTab />}
+        {tab === 'practice' && <PracticeSettingsTab />}
         {tab === 'providers' && <ProvidersTab />}
         {tab === 'models' && <ModelsTab reveal={modelReveal} />}
       </div>

@@ -43,7 +43,11 @@ import { outlineSources, type DocumentOutlineSource } from '../../shared/outline
 import { AssistantService } from './assistant'
 import { safeFileName, atomicWriteFile } from './files'
 import { ImportError, PaperImporter, readPDFMetadata } from './importer'
-import { complete, completeStreaming, LLMError, resolveAgentRoute, resolveLearningRoute, routeFor } from './llm'
+import { complete, completeStreaming, LLMError, resolveAgentRoute, resolveLearningRoute, resolvePracticeRoute, routeFor } from './llm'
+import { PracticeService } from './practice'
+import { isPracticeUUID, requireCellId, requirePracticeUUID, sanitizeBook, sanitizeCellKind, sanitizePageEvent, sanitizePreferences, sanitizeScreenReport, sanitizeSeed, sanitizeSelection, sanitizeSource, sanitizeTheme } from './practiceSanitize'
+import { artifactLibraryFile, type ArtifactLibrary } from './artifactSandbox'
+import { artifactContentSecurityPolicy, artifactScheme, parseArtifactDocumentURL } from '../../shared/artifactTheme'
 import { detectImageInput, type ImageInputProbeResult } from '../../RebuildPDFKit'
 import { AgentService, sanitizeAgentLaunch, sanitizeAgentSelection } from './agent'
 import { AgentStore } from './agentStore'
@@ -70,7 +74,9 @@ const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, 
 type Window = InstanceType<typeof BrowserWindow>
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'freddie', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
+  { scheme: 'freddie', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+  // Interactive artifact pages: a sandboxed iframe with an opaque origin, no fetch and no CORS.
+  { scheme: artifactScheme, privileges: { standard: true, secure: true } }
 ])
 
 app.setName('Freddie')
@@ -107,6 +113,9 @@ const syncActivity = new SyncActivity()
 const syncActivitySenders = new Set<number>()
 let outlines: DocumentOutlineService
 let agent: AgentService
+let practice: PracticeService
+/** Windows that show Artifacts; only they receive its state, which carries whole notebooks. */
+const practiceSubscribers = new Set<number>()
 let passages: PassageIndexStore
 let pdfRaster: PdfRasterService
 let translator: Translator = createTranslator('en')
@@ -119,7 +128,7 @@ let pendingCitationURL: string | undefined
 const initialStartupLink = process.argv.slice(1).find((argument) => /^(readpaper|freddie-general):\/\//i.test(argument))
 if (initialStartupLink) pendingCitationURL = readpaperLink(initialStartupLink)
 
-const windows: { main?: Window; settings?: Window; writing?: Window; about?: Window; agent?: Window } = {}
+const windows: { main?: Window; settings?: Window; writing?: Window; about?: Window; agent?: Window; artifacts?: Window } = {}
 
 app.whenReady().then(async () => {
   if (isSecondInstance) return
@@ -196,6 +205,24 @@ app.whenReady().then(async () => {
     translator: () => translator,
     emit: (channel, payload) => broadcast(channel, payload)
   })
+  practice = new PracticeService({
+    root: join(root, 'Artifacts'),
+    toolRoot: join(root, 'Tools', 'Practice'),
+    secrets,
+    resolveRoute: () => resolvePracticeRoute(practice.currentPreferences.modelId, store, secrets, translator),
+    completeStreaming,
+    translator: () => translator,
+    languageName: () => store.database.settings.targetLanguage === 'EN' ? 'English' : '简体中文',
+    emit: (state) => {
+      for (const window of ownedWindows()) if (practiceSubscribers.has(window.webContents.id)) window.webContents.send('practice:state', state)
+    },
+    openURL: (url) => {
+      if (/^https:\/\//i.test(url)) void shell.openExternal(url)
+    },
+    trash: (path) => shell.trashItem(path),
+    library: artifactLibrary
+  })
+  void practice.initialize().catch((error: unknown) => console.warn('Unable to read the Artifacts preferences', error))
   recordLearning(learning.initialize())
   void refreshTranslatedIds()
   sync = new SyncController({
@@ -224,6 +251,7 @@ app.whenReady().then(async () => {
   })
 
   registerProtocol()
+  registerArtifactProtocol()
   registerIpc()
   hasNativeLibrary = await nativeLibraryExists()
   createMenu()
@@ -258,7 +286,7 @@ let stoppingBackground: Promise<void> | undefined
 app.on('before-quit', (event) => {
   if (backgroundStopped || !store) return
   event.preventDefault()
-  stoppingBackground ??= Promise.allSettled([store.flushSelection(), translations?.shutdown(), outlines?.shutdown()]).then(() => {
+  stoppingBackground ??= Promise.allSettled([store.flushSelection(), translations?.shutdown(), outlines?.shutdown(), practice?.shutdown()]).then(() => {
     backgroundStopped = true
     app.quit()
   })
@@ -363,6 +391,15 @@ function hardenWindow(window: Window): void {
     if (url !== window.webContents.getURL()) event.preventDefault()
   })
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
+  // An interactive artifact's frame may only show the artifact Freddie loaded into it: its
+  // links and scripts cannot take the frame elsewhere (readpaper:// links go through the bridge).
+  window.webContents.on('will-frame-navigate', (details) => {
+    if (details.isMainFrame) return
+    const current = details.frame?.url ?? ''
+    if (!current.startsWith(`${artifactScheme}:`) && !details.url.startsWith(`${artifactScheme}:`)) return
+    if (!parseArtifactDocumentURL(details.url)) details.preventDefault()
+  })
+  window.webContents.on('destroyed', () => practiceSubscribers.delete(window.webContents.id))
   window.once('ready-to-show', () => window.show())
 }
 
@@ -433,6 +470,23 @@ function openAgentWindow(): void {
     agent.setWindowOpen(false)
   })
   window.once('ready-to-show', () => agent.setWindowOpen(true))
+  loadRoute(window, route)
+}
+
+function openArtifactsWindow(): void {
+  if (windows.artifacts && !windows.artifacts.isDestroyed()) {
+    showWindow(windows.artifacts)
+    return
+  }
+  const route: WindowRoute = { kind: 'artifacts' }
+  const window = new BrowserWindow({ width: 960, height: 780, minWidth: 460, minHeight: 420, title: translator('Artifacts'), ...baseWindowOptions(route, 'window') })
+  windows.artifacts = window
+  hardenWindow(window)
+  window.on('closed', () => {
+    windows.artifacts = undefined
+    practice.setWindowOpen(false)
+  })
+  window.once('ready-to-show', () => practice.setWindowOpen(true))
   loadRoute(window, route)
 }
 
@@ -507,6 +561,41 @@ function registerProtocol(): void {
       return new Response(response.body, { status: response.status, headers })
     } catch {
       return new Response('Not found', { status: 404 })
+    }
+  })
+}
+
+// KaTeX for interactive artifacts, read once from the app's own files.
+let katexScript: Promise<string> | undefined
+function artifactLibrary(): Promise<ArtifactLibrary> {
+  katexScript ??= readFile(join(app.getAppPath(), 'node_modules', 'katex', 'dist', 'katex.min.js'), 'utf8').catch(() => '')
+  return katexScript.then((script) => ({ katexScript: script }))
+}
+
+/** `freddie-artifact://`: the pages of interactive artifacts, each under the fixed sandbox policy,
+ * and the library they may load. Nothing else is served. */
+function registerArtifactProtocol(): void {
+  protocol.handle(artifactScheme, async (request) => {
+    const notFound = (): Response => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } })
+    try {
+      if (request.method !== 'GET') return notFound()
+      const url = new URL(request.url)
+      if (url.hostname === 'lib') {
+        const file = artifactLibraryFile(url.pathname.replace(/^\//, ''), await artifactLibrary())
+        return file ? new Response(file.body, { headers: { 'content-type': file.type, 'cache-control': 'no-cache' } }) : notFound()
+      }
+      const parsed = parseArtifactDocumentURL(request.url)
+      if (!parsed) return notFound()
+      const html = await practice.runtimeDocument(parsed.artifactId, parsed.version, parsed.theme)
+      if (html === undefined) return notFound()
+      return new Response(html, { headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': artifactContentSecurityPolicy,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff'
+      } })
+    } catch {
+      return notFound()
     }
   })
 }
@@ -983,6 +1072,120 @@ function registerIpc(): void {
   handle('agent:open-window', () => openAgentWindow())
   handle('agent:close-window', () => windows.agent?.close())
 
+  // Artifacts
+  handle('practice:state', () => practice.state())
+  handle('practice:subscribe', (event, listening: boolean) => {
+    if (listening === true) practiceSubscribers.add(event.sender.id)
+    else practiceSubscribers.delete(event.sender.id)
+  })
+  handle('practice:follow', (_event, book: unknown) => practice.follow(sanitizeBook(book)))
+  handle('practice:open', (_event, paperId: string, title: string) => practice.open(requirePracticeUUID(paperId), String(title ?? '').slice(0, 1000)))
+  handle('practice:select', (_event, selection: unknown) => practice.select(sanitizeSelection(selection)))
+  handle('practice:dismiss-error', () => practice.dismissError())
+  handle('practice:add-cell', (_event, kind: unknown, source: unknown, afterId: unknown) => {
+    practice.addCell(sanitizeCellKind(kind), sanitizeSource(source), afterId === undefined || afterId === null ? undefined : requireCellId(afterId))
+  })
+  handle('practice:update-source', (_event, cellId: unknown, source: unknown) => practice.updateSource(requireCellId(cellId), sanitizeSource(source)))
+  handle('practice:delete-cell', (_event, cellId: unknown) => practice.deleteCell(requireCellId(cellId)))
+  handle('practice:move-cell', (_event, cellId: unknown, offset: unknown) => practice.moveCell(requireCellId(cellId), offset === -1 ? -1 : 1))
+  handle('practice:set-kind', (_event, cellId: unknown, kind: unknown) => practice.setKind(requireCellId(cellId), sanitizeCellKind(kind)))
+  handle('practice:clear-outputs', () => practice.clearOutputs())
+  handle('practice:remove-all-cells', async (event) => {
+    const count = practice.notebook()?.cells.length ?? 0
+    if (!count) return
+    const choice = await dialog.showMessageBox(windowFor(event.sender)!, {
+      type: 'warning',
+      message: translator('Remove all cells from this Artifacts notebook?'),
+      detail: translator('The notebook file is moved to the Trash. Variables in the running kernel are kept.'),
+      buttons: [translator('Remove All'), translator('Cancel')],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (choice.response === 0) await practice.removeAllCells()
+  })
+  handle('practice:run', (_event, cellId: unknown) => practice.run(requireCellId(cellId)))
+  handle('practice:run-all', () => practice.runAll())
+  handle('practice:run-through', (_event, cellId: unknown) => practice.runThrough(requireCellId(cellId)))
+  handle('practice:interrupt', () => practice.interrupt())
+  handle('practice:restart-kernel', () => practice.restartKernel())
+  handle('practice:disconnect', () => practice.disconnect())
+  handle('practice:release-colab', () => practice.releaseColabRuntime())
+  handle('practice:propose-fix', (_event, cellId: unknown) => practice.proposeFix(requireCellId(cellId)))
+  handle('practice:accept-proposal', (_event, cellId: unknown, run: unknown) => practice.acceptProposal(requireCellId(cellId), run === true))
+  handle('practice:discard-proposal', (_event, cellId: unknown) => practice.discardProposal(requireCellId(cellId)))
+  handle('practice:use-solution', (_event, cellId: unknown) => practice.useSolution(requireCellId(cellId)))
+  handle('practice:cancel-generation', (_event, cellId: unknown) => practice.cancelGeneration(requireCellId(cellId)))
+  handle('practice:generate', async (_event, seed: unknown) => {
+    const sanitized = sanitizeSeed(seed)
+    if (!sanitized || !store.database.papers.some((paper) => paper.id === sanitized.paperId)) return
+    await practice.generateFromSeed(sanitized)
+  })
+  handle('practice:generate-instruction', (_event, text: unknown, includesScreen: unknown) => practice.generateInstruction(typeof text === 'string' ? text.slice(0, 8000) : '', includesScreen === true))
+  handle('practice:revise', (_event, artifactId: unknown, text: unknown, includesScreen: unknown) => practice.revise(requirePracticeUUID(artifactId), typeof text === 'string' ? text.slice(0, 8000) : '', includesScreen === true))
+  handle('practice:report-screen', (event, screen: unknown) => {
+    // Only the main window's reader has a screen.
+    if (event.sender === windows.main?.webContents) practice.reportScreen(sanitizeScreenReport(screen))
+  })
+  handle('practice:fix', (_event, artifactId: unknown) => practice.fix(requirePracticeUUID(artifactId)))
+  handle('practice:cancel-pending', (_event, token: unknown) => practice.cancelPending(requirePracticeUUID(token)))
+  handle('practice:cancel-build', (_event, artifactId: unknown) => practice.cancelBuild(requirePracticeUUID(artifactId)))
+  handle('practice:select-version', (_event, artifactId: unknown, version: unknown) => {
+    if (!Number.isInteger(version) || (version as number) < 1) throw new Error('Invalid version')
+    return practice.selectVersion(requirePracticeUUID(artifactId), version as number)
+  })
+  handle('practice:reload', (_event, artifactId: unknown) => practice.reload(requirePracticeUUID(artifactId)))
+  handle('practice:reset-state', (_event, artifactId: unknown) => practice.resetState(requirePracticeUUID(artifactId)))
+  handle('practice:rename', (_event, artifactId: unknown, title: unknown) => practice.rename(requirePracticeUUID(artifactId), typeof title === 'string' ? title.slice(0, 200) : ''))
+  // Like native: the folder goes to the Trash, where it can be recovered, without asking.
+  handle('practice:trash', (_event, artifactId: unknown) => practice.trash(requirePracticeUUID(artifactId)))
+  handle('practice:export', async (event, artifactId: unknown, theme: unknown) => {
+    const id = requirePracticeUUID(artifactId)
+    const html = await practice.standaloneDocument(id, sanitizeTheme(theme))
+    if (html === undefined) return null
+    const title = practice.interactiveArtifact(id)?.title || 'artifact'
+    const result = await dialog.showSaveDialog(windowFor(event.sender)!, {
+      defaultPath: `${safeFileName(title.split(/[/:\n\r]/).filter(Boolean).join('-').slice(0, 120) || 'artifact')}.html`,
+      filters: [{ name: 'HTML', extensions: ['html'] }],
+      buttonLabel: translator('Export')
+    })
+    if (!result.filePath) return null
+    await writeFile(result.filePath, html, 'utf8')
+    return result.filePath.split(/[\\/]/).pop()!
+  })
+  handle('practice:reveal', (_event, artifactId: unknown) => {
+    const path = practice.documentPath(requirePracticeUUID(artifactId))
+    if (path) shell.showItemInFolder(path)
+  })
+  handle('practice:reveal-notebook', async () => {
+    const paperId = practice.currentPaperId
+    if (!paperId) return
+    await practice.saveNow(paperId)
+    if (await exists(practice.notebookPath(paperId))) shell.showItemInFolder(practice.notebookPath(paperId))
+  })
+  handle('practice:source-text', (_event, artifactId: unknown) => practice.sourceText(requirePracticeUUID(artifactId)))
+  handle('practice:set-draft', (_event, artifactId: unknown, text: unknown) => practice.setDraft(requirePracticeUUID(artifactId), typeof text === 'string' ? text.slice(0, 4_000_000) : ''))
+  handle('practice:discard-draft', (_event, artifactId: unknown) => practice.discardDraft(requirePracticeUUID(artifactId)))
+  handle('practice:save-draft', (_event, artifactId: unknown) => practice.saveDraft(requirePracticeUUID(artifactId)))
+  handle('practice:page-event', (_event, artifactId: unknown, pageEvent: unknown) => {
+    const sanitized = sanitizePageEvent(pageEvent)
+    if (sanitized && isPracticeUUID(artifactId)) practice.pageEvent(artifactId, sanitized)
+  })
+  handle('practice:save-preferences', (_event, patch: unknown) => practice.savePreferences(sanitizePreferences(patch)))
+  handle('practice:save-remote-token', (_event, token: unknown) => practice.saveRemoteToken(typeof token === 'string' ? token.trim().slice(0, 2000) : ''))
+  handle('practice:has-remote-token', () => practice.hasRemoteToken())
+  handle('practice:test-remote', () => practice.testRemote())
+  handle('practice:prepare-environment', () => practice.prepareEnvironment())
+  handle('practice:remove-environment', () => practice.removeEnvironment())
+  handle('practice:refresh-environment', () => practice.refreshEnvironmentStatus())
+  handle('practice:save-google-client', (_event, clientId: unknown, clientSecret: unknown) =>
+    practice.account.saveClient(typeof clientId === 'string' ? clientId.trim().slice(0, 500) : '', typeof clientSecret === 'string' ? clientSecret.trim().slice(0, 500) : undefined))
+  handle('practice:sign-in', () => practice.account.signIn())
+  handle('practice:cancel-sign-in', () => practice.account.cancelSignIn())
+  handle('practice:sign-out', () => practice.account.signOut())
+  handle('practice:colab-info', () => practice.colabInfo())
+  handle('practice:open-window', () => openArtifactsWindow())
+  handle('practice:close-window', () => windows.artifacts?.close())
+
   // Assistant
   handle('assistant:run', (_event, request: AssistantRequest) => {
     void assistant.run({ ...request, paperId: requireUUID(request.paperId), requestId: requireUUID(request.requestId), selectionMode: request.action === 'translate' && request.selectionMode === 'bubble' ? 'bubble' : request.action === 'explain' && request.selectionMode === 'gloss' ? 'gloss' : undefined })
@@ -1261,7 +1464,7 @@ function sanitizeSettings(patch: Partial<AppSettings>): Partial<AppSettings> {
   assign('assistantWebSearch', isBoolean)
   assign('selectionAutoAction', (value) => value === 'off' || value === 'translate' || value === 'gloss')
   assign('inspectorCollapsed', isBoolean)
-  assign('inspectorMode', (value) => value === 'paper' || value === 'learning' || value === 'writing' || value === 'agent')
+  assign('inspectorMode', (value) => value === 'paper' || value === 'learning' || value === 'writing' || value === 'agent' || value === 'practice')
   assign('digestTemplate', isString)
   assign('digestExportDirectory', (value) => value === undefined || value === null)
   assign('latexToolchainDirectory', (value) => value === undefined || value === null)
@@ -1499,6 +1702,7 @@ function createMenu(): void {
         { label: t('Show Inspector'), accelerator: 'CmdOrCtrl+Alt+I', click: () => sendMenu('toggle-inspector') },
         { label: t('Show Sidebar'), accelerator: 'CmdOrCtrl+Alt+S', click: () => sendMenu('toggle-sidebar') },
         { label: t('Open Research Agent'), accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenu('open-agent') },
+        { label: t('Artifacts Window'), accelerator: 'CmdOrCtrl+Alt+P', click: () => openArtifactsWindow() },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

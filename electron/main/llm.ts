@@ -139,6 +139,18 @@ export async function resolveLearningRoute(store: FreddieStore, secrets: SecretS
   return undefined
 }
 
+/** The model that writes Artifacts, then the research agent's, the reading assistant's, the
+ * HTML and the PDF model, as native `resolvePracticeRouteSnapshot`. The Artifacts model is
+ * kept with the Artifacts preferences, not in library.json. */
+export async function resolvePracticeRoute(practiceModelId: string | undefined, store: FreddieStore, secrets: SecretStore, t: Translator): Promise<ResolvedRoute> {
+  const settings = store.database.settings
+  let firstError: unknown
+  for (const id of new Set([practiceModelId, settings.agentModelId, settings.assistantModelId, settings.htmlModelId, settings.pdfModelId].filter((value): value is string => Boolean(value)))) {
+    try { return await resolveModelRoute(id, store, secrets, t) } catch (error) { firstError ??= error }
+  }
+  throw firstError ?? new RouteError(t('Choose an Artifacts model in Settings first.'))
+}
+
 /** The research agent's model, then the reading assistant's, the HTML and the PDF model, as
  * native `resolveAgentRoute`. Reports the first failure when none works. */
 export async function resolveAgentRoute(store: FreddieStore, secrets: SecretStore, t: Translator): Promise<ResolvedRoute> {

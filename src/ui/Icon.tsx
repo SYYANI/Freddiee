@@ -3,7 +3,7 @@ import {
   CirclePlus, CircleStop, CircleX, Copy, Earth, Eraser, File, FileClock, FileDown, FilePlus, FileText, FileUp, Folder, FolderMinus, Highlighter, House,
   Maximize, Minimize, Info, Languages, Link, ListTree, Pin, Minus, MessageCircle, MousePointer2, NotebookPen, PanelLeft, PanelRight, PencilLine, Plus, Redo2, RefreshCcw, RefreshCw,
   Reply, RotateCcw, ScanText, ScrollText, Search, Settings, Share, Sparkles, SquarePen, SquareStack, Star, StarOff, StickyNote,
-  Strikethrough, TextQuote, Trash2, TriangleAlert, Underline, Undo2, X, type LucideIcon
+  Strikethrough, TextQuote, Trash2, TriangleAlert, Underline, Undo2, X, CodeXml, MousePointerClick, Braces, Play, Square, SkipForward, CopyPlus, type LucideIcon
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
 
@@ -89,7 +89,14 @@ const symbols: Record<string, LucideIcon> = {
   'quote.opening': Quote,
   'text.insert': TextCursorInput,
   'arrow.up.forward.square': SquareArrowOutUpRight,
-  'textformat.size': ALargeSmall
+  'textformat.size': ALargeSmall,
+  'chevron.left.forwardslash.chevron.right': CodeXml,
+  'rectangle.and.hand.point.up.left': MousePointerClick,
+  'curlybraces': Braces,
+  'play.fill': Play,
+  'stop.fill': Square,
+  'forward.end.fill': SkipForward,
+  'plus.square.on.square': CopyPlus
 }
 
 export interface IconProps {
@@ -142,5 +149,5 @@ export function Icon({ name, size = 16, weight = 1.7, className, style, filled }
     )
   }
   const Component = symbols[name] ?? FileText
-  return <Component className={className} style={style} size={size} strokeWidth={weight} fill={filled || name.endsWith('.fill') && (name.startsWith('star') || name.startsWith('pin')) ? 'currentColor' : 'none'} aria-hidden="true" />
+  return <Component className={className} style={style} size={size} strokeWidth={weight} fill={filled || name.endsWith('.fill') && (name.startsWith('star') || name.startsWith('pin') || name === 'play.fill' || name === 'stop.fill' || name === 'forward.end.fill') ? 'currentColor' : 'none'} aria-hidden="true" />
 }

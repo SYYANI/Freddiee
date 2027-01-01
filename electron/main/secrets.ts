@@ -11,6 +11,8 @@ interface SecretFile {
   providers?: Record<string, string>
   /** Library sync device tokens, by server and device. */
   sync?: Record<string, string>
+  /** Artifacts: the remote Jupyter token and the Google OAuth client secret and refresh token. */
+  practice?: Record<string, string>
 }
 
 /**
@@ -84,6 +86,30 @@ export class SecretStore {
 
   async syncToken(account: string): Promise<string | undefined> {
     const encrypted = (await this.read()).sync?.[account]
+    if (!encrypted || !safeStorage.isEncryptionAvailable()) return undefined
+    return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+  }
+
+  async setPracticeSecret(account: string, value: string): Promise<void> {
+    if (!value) {
+      await this.removePracticeSecret(account)
+      return
+    }
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is not available on this system.')
+    const encrypted = safeStorage.encryptString(value).toString('base64')
+    await this.update((file) => {
+      file.practice = { ...file.practice, [account]: encrypted }
+    })
+  }
+
+  async removePracticeSecret(account: string): Promise<void> {
+    await this.update((file) => {
+      if (file.practice) delete file.practice[account]
+    })
+  }
+
+  async practiceSecret(account: string): Promise<string | undefined> {
+    const encrypted = (await this.read()).practice?.[account]
     if (!encrypted || !safeStorage.isEncryptionAvailable()) return undefined
     return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
   }

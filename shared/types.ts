@@ -7,6 +7,8 @@ import type { AgentLaunchRequest, AgentSelectionSeed, AgentState } from './agent
 
 import type { DocumentOutlineCache, DocumentOutlineSource } from './outline'
 import type { SyncAppliedChange, SyncConflictChoice, SyncStatus } from './sync'
+import type { PracticeBook, PracticeCellKind, PracticePageEvent, PracticePreferences, PracticeScreenReport, PracticeSelection, PracticeSelectionSeed, PracticeState } from './practice'
+import type { ArtifactTheme } from './artifactTheme'
 
 export type LaunchDestination = 'home' | 'lastOpenedPaper'
 
@@ -23,7 +25,7 @@ export type AttachmentSource =
 
 export type ReaderMode = 'html' | 'pdf' | 'bilingualPDF' | 'translatedPDF'
 export type TranslationDisplayMode = 'original' | 'bilingual' | 'translated'
-export type InspectorMode = 'paper' | 'learning' | 'writing' | 'agent'
+export type InspectorMode = 'paper' | 'learning' | 'writing' | 'agent' | 'practice'
 export type ReaderAppearance = 'default' | 'paper'
 export type AppLanguage = 'system' | 'en' | 'zh-Hans'
 export type TargetLanguageCode = 'EN' | 'zh-CN'
@@ -521,7 +523,7 @@ export type MenuAction =
   | 'open-agent'
 
 export interface WindowRoute {
-  kind: 'main' | 'settings' | 'writing' | 'about' | 'agent'
+  kind: 'main' | 'settings' | 'writing' | 'about' | 'agent' | 'artifacts'
   settingsTab?: string
   /** A model whose Advanced Parameters the Models tab opens on. */
   settingsModelId?: string
@@ -639,6 +641,76 @@ export interface FreddieAPI {
     /** Drops the launching entry's context, keeping collected passages and the follow-up. */
     clearLaunchContext(): Promise<void>
     focusComposer(): Promise<void>
+    openWindow(): Promise<void>
+    closeWindow(): Promise<void>
+  }
+  /** Artifacts: the open book's Python notebook and interactive pages. */
+  practice: {
+    state(): Promise<PracticeState>
+    /** State arrives only while a view listens; the notebook can be large. */
+    onState(listener: (state: PracticeState) => void): () => void
+    /** The book open in the main window, which the Artifacts window follows. Reads nothing. */
+    follow(book: PracticeBook | null): Promise<void>
+    /** Shows this book's artifacts, loading them the first time. */
+    open(paperId: string, title: string): Promise<void>
+    select(selection: PracticeSelection): Promise<void>
+    dismissError(): Promise<void>
+    addCell(kind: PracticeCellKind, source?: string, afterId?: string): Promise<void>
+    updateSource(cellId: string, source: string): Promise<void>
+    deleteCell(cellId: string): Promise<void>
+    moveCell(cellId: string, offset: number): Promise<void>
+    setKind(cellId: string, kind: PracticeCellKind): Promise<void>
+    clearOutputs(): Promise<void>
+    /** Confirms, moves practice.ipynb to the Trash and empties the notebook. */
+    removeAllCells(): Promise<void>
+    run(cellId: string): Promise<void>
+    runAll(): Promise<void>
+    runThrough(cellId: string): Promise<void>
+    interrupt(): Promise<void>
+    restartKernel(): Promise<void>
+    disconnect(): Promise<void>
+    releaseColabRuntime(): Promise<void>
+    proposeFix(cellId: string): Promise<void>
+    acceptProposal(cellId: string, run: boolean): Promise<void>
+    discardProposal(cellId: string): Promise<void>
+    useSolution(cellId: string): Promise<void>
+    cancelGeneration(cellId: string): Promise<void>
+    /** Create Artifact from a selection (a Python exercise with `isExercise`). */
+    generate(seed: PracticeSelectionSeed): Promise<void>
+    /** With `includesScreen`, the text on the main window's screen goes with the request. */
+    generateInstruction(text: string, includesScreen: boolean): Promise<void>
+    revise(artifactId: string, instruction: string, includesScreen: boolean): Promise<void>
+    /** The main window's reader screen (original side), or null when nothing is open. */
+    reportScreen(screen: PracticeScreenReport | null): Promise<void>
+    fix(artifactId: string): Promise<void>
+    cancelPending(token: string): Promise<void>
+    cancelBuild(artifactId: string): Promise<void>
+    selectVersion(artifactId: string, version: number): Promise<void>
+    reload(artifactId: string): Promise<void>
+    resetState(artifactId: string): Promise<void>
+    rename(artifactId: string, title: string): Promise<void>
+    /** Moves the page's folder, every version included, to the Trash. */
+    trash(artifactId: string): Promise<void>
+    exportHTML(artifactId: string, theme: ArtifactTheme): Promise<string | null>
+    reveal(artifactId: string): Promise<void>
+    revealNotebook(): Promise<void>
+    sourceText(artifactId: string): Promise<string>
+    setDraft(artifactId: string, text: string): Promise<void>
+    discardDraft(artifactId: string): Promise<void>
+    saveDraft(artifactId: string): Promise<boolean>
+    pageEvent(artifactId: string, event: PracticePageEvent): Promise<void>
+    savePreferences(patch: Partial<PracticePreferences>): Promise<void>
+    saveRemoteToken(token: string): Promise<void>
+    hasRemoteToken(): Promise<boolean>
+    testRemote(): Promise<{ ok: boolean; message: string }>
+    prepareEnvironment(): Promise<void>
+    removeEnvironment(): Promise<void>
+    refreshEnvironment(): Promise<void>
+    saveGoogleClient(clientId: string, clientSecret?: string): Promise<void>
+    signIn(): Promise<void>
+    cancelSignIn(): Promise<void>
+    signOut(): Promise<void>
+    colabInfo(): Promise<{ specs: Array<{ spec: string; name: string; eligible: boolean }>; tier?: string }>
     openWindow(): Promise<void>
     closeWindow(): Promise<void>
   }

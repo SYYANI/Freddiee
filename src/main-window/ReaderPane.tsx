@@ -73,6 +73,8 @@ export interface ReaderPaneProps {
   onLaunchAgent?: (prompt: string, seed: AgentSeedContext) => void
   /** Option-click Ask Agent: set the selected passage aside for the next question. */
   onCollectForAgent?: (selection: Omit<AgentSelectionSeed, 'id'>) => void
+  /** Create Artifact from the selection; `exercise` for a Python exercise. */
+  onCreateArtifact?: (selection: NoteSelectionContext, exercise: boolean) => void
   onAskAgentAboutEchoes?: (echoes: LearningEcho[]) => void
   onCreateNote: (asSidenote: boolean) => void
   onSaveAssistantNote: (selection: NoteSelectionContext, markdown: string, existingNoteId?: string) => Promise<string>
@@ -1214,6 +1216,11 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
                 if (!collected) return
                 setAssistantSelection(null)
                 props.onCollectForAgent?.(collected)
+              })}
+              onCreateArtifact={props.onCreateArtifact && ((selection, exercise) => {
+                if (!selection.quote.trim()) return
+                setAssistantSelection(null)
+                props.onCreateArtifact?.(selection, exercise)
               })}
             />
           )}

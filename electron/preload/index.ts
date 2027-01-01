@@ -16,7 +16,7 @@ function readRoute(): WindowRoute {
   const argument = process.argv.find((value) => value.startsWith('--freddie-route='))
   try {
     const route = JSON.parse(argument?.slice('--freddie-route='.length) ?? '{}') as WindowRoute
-    if (['main', 'settings', 'writing', 'about', 'agent'].includes(route.kind)) return route
+    if (['main', 'settings', 'writing', 'about', 'agent', 'artifacts'].includes(route.kind)) return route
   } catch {
     // Fall through to the main window.
   }
@@ -125,6 +125,74 @@ const api: FreddieAPI = {
     focusComposer: () => invoke('agent:focus'),
     openWindow: () => invoke('agent:open-window'),
     closeWindow: () => invoke('agent:close-window')
+  },
+  practice: {
+    state: () => invoke('practice:state'),
+    onState: (listener) => {
+      const unsubscribe = subscribe('practice:state', listener)
+      void ipcRenderer.invoke('practice:subscribe', true)
+      return () => {
+        unsubscribe()
+        if (ipcRenderer.listenerCount('practice:state') === 0) void ipcRenderer.invoke('practice:subscribe', false)
+      }
+    },
+    follow: (book) => invoke('practice:follow', book),
+    open: (paperId, title) => invoke('practice:open', paperId, title),
+    select: (selection) => invoke('practice:select', selection),
+    dismissError: () => invoke('practice:dismiss-error'),
+    addCell: (kind, source, afterId) => invoke('practice:add-cell', kind, source, afterId),
+    updateSource: (cellId, source) => invoke('practice:update-source', cellId, source),
+    deleteCell: (cellId) => invoke('practice:delete-cell', cellId),
+    moveCell: (cellId, offset) => invoke('practice:move-cell', cellId, offset),
+    setKind: (cellId, kind) => invoke('practice:set-kind', cellId, kind),
+    clearOutputs: () => invoke('practice:clear-outputs'),
+    removeAllCells: () => invoke('practice:remove-all-cells'),
+    run: (cellId) => invoke('practice:run', cellId),
+    runAll: () => invoke('practice:run-all'),
+    runThrough: (cellId) => invoke('practice:run-through', cellId),
+    interrupt: () => invoke('practice:interrupt'),
+    restartKernel: () => invoke('practice:restart-kernel'),
+    disconnect: () => invoke('practice:disconnect'),
+    releaseColabRuntime: () => invoke('practice:release-colab'),
+    proposeFix: (cellId) => invoke('practice:propose-fix', cellId),
+    acceptProposal: (cellId, run) => invoke('practice:accept-proposal', cellId, run),
+    discardProposal: (cellId) => invoke('practice:discard-proposal', cellId),
+    useSolution: (cellId) => invoke('practice:use-solution', cellId),
+    cancelGeneration: (cellId) => invoke('practice:cancel-generation', cellId),
+    generate: (seed) => invoke('practice:generate', seed),
+    generateInstruction: (text, includesScreen) => invoke('practice:generate-instruction', text, includesScreen),
+    revise: (artifactId, instruction, includesScreen) => invoke('practice:revise', artifactId, instruction, includesScreen),
+    reportScreen: (screen) => invoke('practice:report-screen', screen),
+    fix: (artifactId) => invoke('practice:fix', artifactId),
+    cancelPending: (token) => invoke('practice:cancel-pending', token),
+    cancelBuild: (artifactId) => invoke('practice:cancel-build', artifactId),
+    selectVersion: (artifactId, version) => invoke('practice:select-version', artifactId, version),
+    reload: (artifactId) => invoke('practice:reload', artifactId),
+    resetState: (artifactId) => invoke('practice:reset-state', artifactId),
+    rename: (artifactId, title) => invoke('practice:rename', artifactId, title),
+    trash: (artifactId) => invoke('practice:trash', artifactId),
+    exportHTML: (artifactId, theme) => invoke('practice:export', artifactId, theme),
+    reveal: (artifactId) => invoke('practice:reveal', artifactId),
+    revealNotebook: () => invoke('practice:reveal-notebook'),
+    sourceText: (artifactId) => invoke('practice:source-text', artifactId),
+    setDraft: (artifactId, text) => invoke('practice:set-draft', artifactId, text),
+    discardDraft: (artifactId) => invoke('practice:discard-draft', artifactId),
+    saveDraft: (artifactId) => invoke('practice:save-draft', artifactId),
+    pageEvent: (artifactId, event) => invoke('practice:page-event', artifactId, event),
+    savePreferences: (patch) => invoke('practice:save-preferences', patch),
+    saveRemoteToken: (token) => invoke('practice:save-remote-token', token),
+    hasRemoteToken: () => invoke('practice:has-remote-token'),
+    testRemote: () => invoke('practice:test-remote'),
+    prepareEnvironment: () => invoke('practice:prepare-environment'),
+    removeEnvironment: () => invoke('practice:remove-environment'),
+    refreshEnvironment: () => invoke('practice:refresh-environment'),
+    saveGoogleClient: (clientId, clientSecret) => invoke('practice:save-google-client', clientId, clientSecret),
+    signIn: () => invoke('practice:sign-in'),
+    cancelSignIn: () => invoke('practice:cancel-sign-in'),
+    signOut: () => invoke('practice:sign-out'),
+    colabInfo: () => invoke('practice:colab-info'),
+    openWindow: () => invoke('practice:open-window'),
+    closeWindow: () => invoke('practice:close-window')
   },
   assistant: {
     run: (request) => invoke('assistant:run', request),

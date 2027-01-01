@@ -25,6 +25,8 @@ import { dispatchWritingCommand, insertCitationText } from '../writing/writingBu
 import type { AgentCitation, AgentSeedContext, AgentSelectionSeed } from '../../shared/agent'
 import type { LearningEcho } from '../../shared/learning'
 import { echoLaunch } from '../agent/seeds'
+import type { PracticeSelectionSeed } from '../../shared/practice'
+import { usePracticeBridge } from '../practice/bridge'
 
 function storedWidth(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -124,6 +126,7 @@ export function MainWindow(): JSX.Element {
   const itemTypes = useMemo(() => resolveItemTypes(papers, snapshot.attachments, snapshot.itemTypeAssignments), [papers, snapshot.attachments, snapshot.itemTypeAssignments])
   const grouping = useMemo(() => groupLibrary(papers, snapshot.folders, snapshot.memberships), [papers, snapshot.folders, snapshot.memberships])
   const selectedPaper: Paper | undefined = selectedId ? papersById.get(selectedId) : undefined
+  usePracticeBridge(selectedPaper)
   const readingEchoes = useReadingEchoes(selectedPaper?.id)
   const echoes = useMemo(() => readingEchoes?.echoes ?? [], [readingEchoes])
   // Automatic changes never overwrite the user's normal column preferences.
@@ -461,6 +464,42 @@ export function MainWindow(): JSX.Element {
     if (!inspectorOpen) setInspectorCollapsed(false)
   }
 
+  // MARK: Artifacts
+
+  /** The Inspector's Artifacts tab, or the Artifacts window when it is open (native: the
+   * window takes over while open, so each notebook has one editor). */
+  const showPracticePane = async (): Promise<void> => {
+    if ((await window.freddie.practice.state()).windowOpen) {
+      await window.freddie.practice.openWindow()
+      return
+    }
+    setInspectorMode('practice')
+    if (!inspectorOpen) setInspectorCollapsed(false)
+  }
+
+  /** Create Artifact from a selection: one request lets the model choose an interactive page or
+   * Python; with `exercise`, a Python exercise. */
+  const createArtifact = async (selection: NoteSelectionContext, exercise: boolean): Promise<void> => {
+    const paper = selectedPaper
+    const quote = selection.quote.trim()
+    if (!paper || !quote) return
+    const seed: PracticeSelectionSeed = {
+      paperId: paper.id,
+      paperTitle: paper.title,
+      quote,
+      ...(selection.context ? { localContext: selection.context } : {}),
+      citation: citationFromSelection(paper.id, selection),
+      isExercise: exercise,
+      citationLabel: paperLabel(paper, selection.pageIndex)
+    }
+    try {
+      await showPracticePane()
+      await window.freddie.practice.generate(seed)
+    } catch (error) {
+      await alertError(t('Artifacts'), errorText(error), t('OK'))
+    }
+  }
+
   const askAgentAboutEchoes = (echoes: LearningEcho[]): void => {
     if (!echoes.length) return
     const { prompt, seed } = echoLaunch(echoes, selectedPaper, papers, t)
@@ -720,6 +759,7 @@ export function MainWindow(): JSX.Element {
           onQuoteEcho={quoteEcho}
           onLaunchAgent={(prompt, seed) => void launchAgent(prompt, seed)}
           onCollectForAgent={(selection) => void collectForAgent(selection)}
+          onCreateArtifact={(selection, exercise) => void createArtifact(selection, exercise)}
           onAskAgentAboutEchoes={askAgentAboutEchoes}
           onCreateNote={(asSidenote) => void createNote(asSidenote)}
           onSaveAssistantNote={saveAssistantNote}
