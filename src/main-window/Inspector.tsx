@@ -53,7 +53,7 @@ export function Inspector({ collapsed, paper, itemTypes, notes, mode, onMode, se
       {/* Native Freddie's macOS tab bar (df77441): flat titles between dividers, the selected
           one semibold and underlined; each reserves its semibold width so tabs stay put. */}
       <div className="inspector-tabs" role="tablist" aria-label={t('Inspector')}>
-        {([['paper', t('Paper')], ['writing', t('Writing')], ['learning', t('Echoes')], ['agent', collectedCount ? `${t('Agent')} · ${collectedCount}` : t('Agent')]] as const).map(([value, title]) => {
+        {([['paper', t('Detail')], ['writing', t('Memo')], ['learning', t('Echoes')], ['agent', collectedCount ? `${t('Agent')} · ${collectedCount}` : t('Agent')]] as const).map(([value, title]) => {
           const badge = value === 'learning' && hasNewEchoes
           return <button key={value} type="button" role="tab" aria-selected={mode === value} className={mode === value ? 'selected' : ''}
             aria-label={badge ? `${title}, ${t('New echoes')}` : title} onClick={() => onMode(value)}>
