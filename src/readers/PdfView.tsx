@@ -20,6 +20,8 @@ import textLayerCSS from './pdfTextLayer.css?inline'
 import { pdfContains, pdfEventTarget, pdfSelectedLines, pdfSelection } from './pdfSelection'
 import { renderDensePdfText } from './pdfDenseText'
 import type { TextMarkupMenu } from './textMarkupMenu'
+import type { PageIndicator } from './pageIndicator'
+import { PdfPageIndicator } from './PdfPageIndicator'
 
 export type AnnotationMode = 'browse' | 'ink' | 'textNote' | 'erase'
 
@@ -142,6 +144,10 @@ export interface PdfViewProps extends ReaderEchoProps {
   scalingRestoreToken?: number
   /** Turns non-text PDF areas into a contextual drag-to-pan hand tool. */
   handToolEnabled?: boolean
+  /** This pane reports the page on screen to it (the original pane, side by side). */
+  pageIndicator?: PageIndicator
+  /** This pane draws it in its bottom trailing corner (the translated pane, side by side). */
+  pageIndicatorDisplay?: PageIndicator
 }
 
 function pageIndexAt(tops: number[], count: number, offset: number): number {
@@ -203,6 +209,7 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   const [visible, setVisible] = useState<[number, number, number, number]>([0, 2, 0, 0])
   const [error, setError] = useState<string>()
   const currentPage = useRef(props.pageIndex)
+  const indicatorOwner = useRef({}).current
   const restoredFor = useRef<string>()
   const programmatic = useRef(0)
   const texts = useRef<string[]>()
@@ -401,7 +408,8 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
     })
   }, [sizes, tops, scale])
 
-  const updateVisible = useCallback(() => {
+  /** `scrolling`: the reader scrolled this pane, which shows the page indicator. */
+  const updateVisible = useCallback((scrolling = false) => {
     const element = scroller.current
     if (!element || !sizes.length) return
     const trackingY = element.scrollTop + Math.min(100, element.clientHeight * 0.22)
@@ -420,7 +428,13 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
       currentPage.current = center
       onPageChange(center)
     }
-  }, [pageAt, sizes, tops, scale, onPageChange, props.onOutlineLocation])
+    // From the restored position on, so the page before the restore is never counted as a move.
+    if (document && restoredFor.current === url) {
+      props.pageIndicator?.report({ owner: indicatorOwner, document, pageIndex: center, pageCount: sizes.length, scrolling })
+    }
+  }, [pageAt, sizes, tops, scale, onPageChange, props.onOutlineLocation, props.pageIndicator, document, url])
+  const pageIndicator = props.pageIndicator
+  useEffect(() => () => pageIndicator?.clear(indicatorOwner), [pageIndicator])
 
   // Restore the reading position once per document, then follow outside navigation.
   useLayoutEffect(() => {
@@ -477,9 +491,9 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
   const flushScroll = useRef(() => {})
   flushScroll.current = () => {
     scrollFrame.current = undefined
-    updateVisible()
     const notify = userScrolled.current
     userScrolled.current = false
+    updateVisible(notify)
     if (notify) props.onUserScroll?.()
   }
   const onScroll = (): void => {
@@ -1079,6 +1093,8 @@ export const PdfView = forwardRef<PdfViewHandle, PdfViewProps>(function PdfView(
         )}
       </div>
       {props.label && <div className="reader-label-slot">{props.label}</div>}
+      {/* Beside the sidenote rail, clear of the overlay scrollbar. */}
+      {props.pageIndicatorDisplay && <PdfPageIndicator indicator={props.pageIndicatorDisplay} right={showsRail ? railWidth + 14 : 20} />}
     </div>
   )
 })

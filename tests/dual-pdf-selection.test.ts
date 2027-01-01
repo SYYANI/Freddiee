@@ -4,13 +4,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DualPdfView } from '../src/readers/DualPdfView'
 import type { PdfViewHandle, PdfViewProps } from '../src/readers/PdfView'
+import { createPageIndicator } from '../src/readers/pageIndicator'
 
 const readers = vi.hoisted(() => new Map<string, PdfViewProps>())
 vi.mock('../src/readers/PdfView', async () => {
   const { forwardRef, createElement, useImperativeHandle } = await import('react')
   return { PdfView: forwardRef((props: PdfViewProps, ref) => {
     readers.set(props.attachmentId, props)
-    useImperativeHandle(ref, () => ({ attachment: props.attachmentId }))
+    useImperativeHandle(ref, () => ({ attachment: props.attachmentId, scrollAnchor: () => null, scrollToAnchor() {} }))
     return createElement('div', { 'data-reader': props.attachmentId })
   }) }
 })
@@ -77,4 +78,23 @@ it('keeps original pages beyond a partial translation available and reports only
   })
   expect(onPageChange).toHaveBeenCalledWith(5)
   expect(onReadingFocus.mock.lastCall?.[0]).toMatchObject({ attachmentId: 'original', pageIndices: [5] })
+})
+
+it('counts pages in the original pane and draws one page indicator in the corner of the whole reader', async () => {
+  const pageIndicator = createPageIndicator({ settle: 0 })
+  await act(async () => root.render(createElement(DualPdfView, {
+    paperId: 'paper', original: { url: 'original', attachmentId: 'original', label: 'Original' },
+    translated: { url: 'translated', attachmentId: 'translated', label: 'Translation' },
+    pageIndex: 0, onPageChange: vi.fn(), appearance: 'default', findTarget: 'original', pageIndicator
+  })))
+  expect(readers.get('original')?.pageIndicator).toBe(pageIndicator)
+  expect(readers.get('original')?.pageIndicatorDisplay).toBeUndefined()
+  expect(readers.get('translated')?.pageIndicator).toBeUndefined()
+  expect(readers.get('translated')?.pageIndicatorDisplay).toBe(pageIndicator)
+
+  // The original pane follows a scroll of the translation by program; the reader is still moving.
+  pageIndicator.report({ owner: {}, document: {}, pageIndex: 2, pageCount: 9, scrolling: false })
+  expect(pageIndicator.snapshot().visible).toBe(false)
+  await act(async () => readers.get('translated')!.onUserScroll!())
+  expect(pageIndicator.snapshot()).toMatchObject({ pageNumber: 3, visible: true })
 })

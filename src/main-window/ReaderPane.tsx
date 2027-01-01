@@ -16,6 +16,7 @@ import { Icon } from '../ui/Icon'
 import { usePresence } from '../ui/presence'
 import { PdfView, type AnnotationState, type AnnotationTool, type PdfViewHandle } from '../readers/PdfView'
 import { DualPdfView, type DualSide } from '../readers/DualPdfView'
+import { createPageIndicator } from '../readers/pageIndicator'
 import { HtmlView, type RegionEditState } from '../readers/HtmlView'
 import type { FindOptions, FindRequest, FindStatus } from '../readers/find'
 import { FindBar } from '../overlays/FindBar'
@@ -145,6 +146,8 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
   const [lastPDFMode, setLastPDFMode] = useState<ReaderMode>('pdf')
   const [displayMode, setDisplayMode] = useState<TranslationDisplayMode>('bilingual')
   const [pageIndex, setPageIndex] = useState(0)
+  // Only the indicator subscribes, so scrolling does not re-render the reader.
+  const [pageIndicator] = useState(() => createPageIndicator())
   const [restoredFor, setRestoredFor] = useState<string>()
   const [htmlReload, setHtmlReload] = useState(0)
   const [revisions, setRevisions] = useState(() => new Map<string, number>())
@@ -961,6 +964,7 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
           textMarkupMenu={textMarkupMenu}
           handToolEnabled={settings.pdfHandToolEnabled}
           highlightActivePane={zoomPreview}
+          pageIndicator={pageIndicator}
         />
       )
     }
@@ -1005,6 +1009,8 @@ export function ReaderPane(props: ReaderPaneProps): JSX.Element {
         label={readerMode === 'translatedPDF' ? readerLabel(t('Translation')) : sourceReaderLabel()}
         maxPage={readerMode === 'translatedPDF' && partial ? translated?.translatedLastPage : undefined}
         handToolEnabled={settings.pdfHandToolEnabled}
+        pageIndicator={pageIndicator}
+        pageIndicatorDisplay={pageIndicator}
       />
     )
   }

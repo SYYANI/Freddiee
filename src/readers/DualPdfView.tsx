@@ -6,6 +6,7 @@ import { PdfView, type AnnotationState, type AnnotationTool, type PdfViewHandle 
 import type { FindRequest, FindStatus } from './find'
 import { clampedSplitFraction } from './pdfScaling'
 import { useSettledWidth } from './useSettledWidth'
+import type { PageIndicator } from './pageIndicator'
 
 export type DualSide = 'original' | 'translated'
 
@@ -40,6 +41,11 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
   handToolEnabled?: boolean
   /** Briefly outlines the pane that the shared zoom controls will affect. */
   highlightActivePane?: boolean
+  /**
+   * Fed by the original pane (the shared reading position) and drawn in the corner of the
+   * whole reader, so the two panes do not each flash a number.
+   */
+  pageIndicator?: PageIndicator
 } & ReaderEchoProps>(function DualPdfView(props, ref) {
   const originalRef = useRef<PdfViewHandle>(null)
   const translatedRef = useRef<PdfViewHandle>(null)
@@ -165,6 +171,7 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
           onAnnotationState={originalAnnotationState}
           onRequestTextNote={(page, point) => props.onRequestTextNote?.('original', page, point)}
           onOutlineLocation={props.onOutlineLocation}
+          pageIndicator={props.pageIndicator}
           onUserScroll={() => follow('original')}
           onLinkActivated={props.onLinkActivated}
           textMarkupMenu={props.textMarkupMenu}
@@ -201,7 +208,12 @@ export const DualPdfView = forwardRef<{ active(): PdfViewHandle | null }, {
           tool={props.tool}
           onAnnotationState={translatedAnnotationState}
           onRequestTextNote={(page, point) => props.onRequestTextNote?.('translated', page, point)}
-          onUserScroll={() => follow('translated')}
+          pageIndicatorDisplay={props.pageIndicator}
+          onUserScroll={() => {
+            // The original pane follows by program, so tell the indicator the reader is moving.
+            props.pageIndicator?.moving()
+            follow('translated')
+          }}
           onLinkActivated={props.onLinkActivated}
           textMarkupMenu={props.textMarkupMenu}
           label={props.translated.label}
